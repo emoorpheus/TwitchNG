@@ -18,6 +18,8 @@ run() {  # run <name> <cmd...>: suite passes when it exits 0 and prints no line 
 }
 run hygiene    node tests/hygiene.mjs
 run unit       node tests/unit.mjs
+run restore    node tests/app/restore-unit.mjs
+run stepup     node tests/app/stepup-unit.mjs
 run service    node tests/service/run.mjs
 run proxy      node tests/proxy/run.mjs
 run v2bhook    node tests/v2bhook/run.mjs

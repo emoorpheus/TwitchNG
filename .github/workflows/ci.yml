@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Repository hygiene
+        run: npm run test:hygiene
+
+      - name: Media service & CORS proxy tests
+        run: npm run test:service && npm run test:proxy
+
+      - name: Speed engine unit tests (restore & quality step-up)
+        run: npm run test:engine
+
+      - name: Deploy & rollback script tests
+        run: npm run test:deploy
+
+      - name: Verify local README links
+        run: |
+          node -e "
+          const fs = require('fs'), path = require('path');
+          for (const doc of ['README.md', 'README.ru.md']) {
+            const text = fs.readFileSync(doc, 'utf8');
+            const links = [...text.matchAll(/(?:src|href)=[\"']([^\"']+)[\"']|\]\(([^)\s]+)\)/g)].map(m => m[1] || m[2]);
+            const broken = links.filter(l => !/^(https?:|mailto:|#)/.test(l)).map(l => l.split('#')[0].split('?')[0]).filter(l => l && !fs.existsSync(path.join(process.cwd(), l)));
+            if (broken.length) { console.error(doc, 'broken:', broken); process.exit(1); }
+          }
+          console.log('README links OK');
+          "

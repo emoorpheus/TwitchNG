@@ -69,7 +69,7 @@ for L in "root inline" "release module"; do
   else check "backup + pristine" "[ -d '$FAKE/media/developer/sttv_speed_backups/pristine' ]"; fi
   FIRST=$(cd "$FAKE/media/developer/sttv_speed_backups" && set -- 20*; echo "$1")
   sleep 1; sh "$K/deploy/install.sh" 192.0.2.10 > "$T/install2_$1.log" 2>&1
-  check "re-install idempotent" "[ \$(grep -o 'sttv-speed.js' '$D/index.html' | wc -l) = 1 ] && [ \$(grep -c sttv_media_fetch '$S/hls_service.js') = 1 ]"
+  check "re-install idempotent" "[ \$(grep -o 'sttv-speed.js' '$D/index.html' | wc -l | tr -d ' ') = 1 ] && [ \$(grep -c sttv_media_fetch '$S/hls_service.js') = 1 ]"
   # v1.3: the bridge is backed up (never modified); foreign edits are visible and revertible
   BRF=$D/githubio/js/webosCompatBridge.js; BKR=$FAKE/media/developer/sttv_speed_backups
   check "bridge backed up, untouched, reported" "cmp -s '$BKR/$FIRST/js/webosCompatBridge.js' '$BRF' && grep -q 'bridge: webosCompatBridge.js md5' '$T/install_$1.log'"
@@ -100,3 +100,4 @@ check "rollback.sh takes TV_HOST" "[ $rc = 0 ] && ! grep -q 'usage:' '$T/envaddr
 sh "$K/deploy/rollback.sh" '-oProxyCommand=sh -c id' --list > "$T/badaddr_rollback.log" 2>&1; rc=$?
 check "address looking like an ssh option is refused" "[ $rc = 1 ] && grep -q 'bad TV address' '$T/badaddr_rollback.log'"
 echo "failures: $fails"
+[ "$fails" -eq 0 ]

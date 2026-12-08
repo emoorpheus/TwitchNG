@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/emoorpheus/TwitchNG/releases/latest"><img src="https://img.shields.io/badge/релиз-v1.0.0-9146FF.svg?style=flat-square" alt="Последний релиз" /></a>
+  <a href="https://github.com/emoorpheus/TwitchNG/releases/latest"><img src="https://img.shields.io/badge/релиз-v1.1.0-9146FF.svg?style=flat-square" alt="Последний релиз" /></a>
   <img src="https://img.shields.io/badge/webOS-3.0%2B%20%7C%2022%2B%20%7C%2024%2B%20%7C%2025%2B-brightgreen.svg?style=flat-square" alt="Поддерживаемые webOS" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/лицензия-GPL--3.0-blue.svg?style=flat-square" alt="Лицензия" /></a>
   <img src="https://img.shields.io/badge/язык-Русский%20%7C%20English-orange.svg?style=flat-square" alt="Языки" />
@@ -58,7 +58,7 @@ Twitch NG объединяет возможности десктопного п�
 
 ## 📸 Скриншоты интерфейса
 
-Скриншоты демонстрируют интерфейс официального релиза Twitch NG 1.0.0, сделанный напрямую на экране телевизора LG OLED в разрешении 1080p. Все карточки, каналы и превью отражают реальную трансляцию данных Twitch.
+Скриншоты демонстрируют интерфейс официального релиза Twitch NG 1.1.0, сделанный напрямую на экране телевизора LG OLED в разрешении 1080p. Все карточки, каналы и превью отражают реальную трансляцию данных Twitch.
 
 <table align="center" width="100%">
   <tr>
@@ -129,7 +129,7 @@ Twitch NG объединяет возможности десктопного п�
 
 | Файл пакета | Поддерживаемая webOS | Архитектура | Размер |
 |---|---|---|---|
-| **`com.twitchng.tv_1.0.0_all.ipk`** | **webOS 3.0+ \| 22+ \| 24+ \| 25+** | Универсальный (любые смарт-ТВ LG) | **~1.2 МБ** *(Автономный клиент)* |
+| **`com.twitchng.tv_1.1.0_all.ipk`** | **webOS 3.0+ \| 22+ \| 24+ \| 25+** | Универсальный (любые смарт-ТВ LG) | **~1.2 МБ** *(Автономный клиент)* |
 
 ---
 
@@ -138,19 +138,19 @@ Twitch NG объединяет возможности десктопного п�
 Телевизор должен быть переведён в **Режим разработчика (Developer Mode)** или иметь **Root** (например, через [webosbrew.org](https://webosbrew.org)).
 
 ### Способ 1: webOS Dev Manager (рекомендуется)
-1. Скачайте файл `com.twitchng.tv_1.0.0_all.ipk` со страницы [Releases](https://github.com/emoorpheus/TwitchNG/releases).
+1. Скачайте файл `com.twitchng.tv_1.1.0_all.ipk` со страницы [Releases](https://github.com/emoorpheus/TwitchNG/releases).
 2. Запустите [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) на компьютере.
 3. Нажмите кнопку **Install...**, выберите файл `.ipk` и дождитесь уведомления об успешной установке.
 
 ### Способ 2: Через консоль webOS CLI (ares-cli)
 ```bash
-ares-install -d tv com.twitchng.tv_1.0.0_all.ipk
+ares-install -d tv com.twitchng.tv_1.1.0_all.ipk
 ares-launch -d tv com.twitchng.tv
 ```
 
 ### Способ 3: Для ТВ с Root-доступом по SSH
 ```bash
-scp com.twitchng.tv_1.0.0_all.ipk root@$TV_HOST:/tmp/com.twitchng.tv.ipk
+scp com.twitchng.tv_1.1.0_all.ipk root@$TV_HOST:/tmp/com.twitchng.tv.ipk
 ssh root@$TV_HOST 'luna-send -n 1 luna://com.webos.appInstallService/dev/install "{\"id\":\"com.twitchng.tv\",\"ipkUrl\":\"/tmp/com.twitchng.tv.ipk\",\"subscribe\":false}"'
 ```
 
@@ -202,7 +202,7 @@ node build/build-app.mjs
 ```
 
 Собранный установочный файл появится в каталоге `dist/`:
-- `dist/com.twitchng.tv_1.0.0_all.ipk`
+- `dist/com.twitchng.tv_1.1.0_all.ipk`
 
 ---
 

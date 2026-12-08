@@ -14,9 +14,9 @@
  *    page on this LAN origin; no cookies or other upstream headers are passed on
  */
 'use strict';
-var http = require('http'), https = require('https'), urlLib = require('url');
+var http = require('http'), https = require('https');
 
-var VERSION = '1.1.0';
+var VERSION = '1.1.1';
 var HOST_RE = /(^|\.)(cloudfront\.net|ttvnw\.net|jtvnw\.net|live-video\.net|akamaized\.net|twitch\.tv)$/i;
 var PATH_RE = /\.(m3u8|ts|mp4|m4s|m4a|aac)$/i;
 var TYPES = { m3u8: 'application/vnd.apple.mpegurl', ts: 'video/mp2t', mp4: 'video/mp4', m4s: 'video/iso.segment', m4a: 'audio/mp4', aac: 'audio/aac' };
@@ -31,8 +31,30 @@ var CORS = {
 };
 var SAFE = { 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Referrer-Policy': 'no-referrer' };
 
+function parseUrl(raw, base) {
+    if (typeof URL === 'function') {
+        try {
+            var w = base ? new URL(raw, base) : new URL(raw);
+            return {
+                protocol: w.protocol,
+                auth: (w.username || w.password) ? (w.username + ':' + w.password) : null,
+                hostname: w.hostname,
+                port: w.port || null,
+                pathname: w.pathname,
+                path: w.pathname + w.search,
+                href: w.href
+            };
+        } catch (e) { return null; }
+    }
+    try {
+        var urlLib = require('url');
+        var u = base ? urlLib.parse(urlLib.resolve(base, raw)) : urlLib.parse(raw);
+        if (u) u.href = urlLib.format(u);
+        return u;
+    } catch (e) { return null; }
+}
 function allowed(u) {
-    return !!u && u.protocol === 'https:' && !u.auth && (!u.port || u.port === '443') &&
+    return !!u && u.protocol === 'https:' && !u.auth && !u.username && !u.password && (!u.port || u.port === '443') &&
         HOST_RE.test(String(u.hostname || '')) && PATH_RE.test(String(u.pathname || ''));
 }
 // loopback, RFC 1918, 100.64/10 (CGNAT / Tailscale), 169.254/16, ::1, fc00::/7, fe80::/10 (IPv4-mapped IPv6 too)
@@ -68,7 +90,7 @@ function createHandler(o) {
                 var st = ur.statusCode || 502, h = {}, k, keep = ['content-length', 'content-range', 'accept-ranges', 'last-modified', 'etag'];
                 if (st >= 300 && st < 400 && ur.headers.location && redirects < MAX_REDIRECTS) {
                     ur.resume();
-                    var nu = urlLib.parse(urlLib.resolve(urlLib.format(u), String(ur.headers.location)));
+                    var nu = parseUrl(String(ur.headers.location), u.href);
                     if (!allowed(nu)) return send(res, 403, 'redirect not allowed');
                     return upstream(nu, req, res, redirects + 1, t0);
                 }
@@ -91,9 +113,9 @@ function createHandler(o) {
         if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'method not allowed');
         if (req.url === '/' || req.url === '/health') return send(res, 200, 'sttv-cors-proxy ' + VERSION + ' ok');
         if (req.url.length > MAX_URL) return send(res, 414, 'url too long');
-        var target = req.url.slice(1), u = null;
+        var target = req.url.slice(1), u;
         if (/^https?%3A/i.test(target)) { try { target = decodeURIComponent(target); } catch (e) {} }
-        try { u = urlLib.parse(target); } catch (e) {}
+        u = parseUrl(target);
         if (!allowed(u)) return send(res, 403, 'not allowed');
         upstream(u, req, res, 0, Date.now());
     };

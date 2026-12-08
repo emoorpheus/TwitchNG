@@ -27,12 +27,12 @@ what you send yourself (SSH, DevTools).
 
 ## What the kit does
 
-- **Media fetch service** (1.2.1): only `payload.sttvMedia === true` calls are handled (everything else reaches the
+- **Media fetch service** (1.2.2): only `payload.sttvMedia === true` calls are handled (everything else reaches the
   app's own handler untouched); https only, also after redirects (max 3, each re-checked); port 443; no
   `user:pass@`; hosts `*.cloudfront.net *.ttvnw.net *.jtvnw.net *.live-video.net *.akamaized.net *.twitch.tv`;
   paths `.m3u8 .ts .mp4 .m4s .m4a .aac`; 8 MB per response; timeouts clamped to 2-30 s; the URL that is checked is
   the URL that is requested. It cannot be pointed at the TV itself or at your LAN. Tests: `tests/service/run.mjs`.
-- **LAN proxy** (1.1.0): same upstream rules; answers LAN / loopback clients only (`--allow-public` to override);
+- **LAN proxy** (1.1.1): same upstream rules; answers LAN / loopback clients only (`--allow-public` to override);
   serves media with a `Content-Type` from the file extension, `nosniff` and `Content-Security-Policy: default-src
   'none'; sandbox`, so a file on a shared CDN cannot run as a web page on your LAN origin. Tests: `tests/proxy/run.mjs`.
 - **Engine / UI**: no `eval`, no `innerHTML` with remote data (the Twitch NG layer escapes everything it renders),

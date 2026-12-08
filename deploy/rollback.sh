@@ -81,11 +81,11 @@ if [ "$MODE" = restore ]; then
   echo "restored from $BK"
 elif [ "$MODE" = remove ]; then
   for IDX in $IDXS; do
-    sed -i 's#<script src="[^"]*sttv-speed\.js[^"]*"[^>]*></script>##g' "$IDX"
+    sed 's#<script src="[^"]*sttv-speed\.js[^"]*"[^>]*></script>##g' "$IDX" > "$IDX.sttv" && mv "$IDX.sttv" "$IDX"
     D=$(dirname "$IDX"); for j in "$D"/githubio/js "$D"/js; do if [ -d "$j" ]; then rm -f "$j/sttv-speed.js" "$j/sttv-v2b.js" "$j/sttv-hls.min.js"; fi; done
   done
   if [ -d "$SVC" ]; then
-    for f in "$SVC"/*.js; do [ "$(basename "$f")" = sttv_media_fetch.js ] && continue; grep -q 'sttv_media_fetch' "$f" && sed -i '/sttv_media_fetch/d' "$f" || true; done
+    for f in "$SVC"/*.js; do [ "$(basename "$f")" = sttv_media_fetch.js ] && continue; grep -q 'sttv_media_fetch' "$f" && { sed '/sttv_media_fetch/d' "$f" > "$f.sttv" && mv "$f.sttv" "$f"; } || true; done
     rm -f "$SVC/sttv_media_fetch.js"
   fi
   echo "removed sttv-speed"

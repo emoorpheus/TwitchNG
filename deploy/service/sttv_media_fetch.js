@@ -15,16 +15,37 @@
 'use strict';
 
 var https = require('https');
-var urlLib = require('url');
 
-var VERSION = '1.2.1';
+var VERSION = '1.2.2';
 var MAX_BYTES = 8 * 1024 * 1024;
 var MAX_REDIRECTS = 3;
 var HOST_RE = /(^|\.)(cloudfront\.net|ttvnw\.net|jtvnw\.net|live-video\.net|akamaized\.net|twitch\.tv)$/i;
 var PATH_RE = /\.(m3u8|ts|mp4|m4s|m4a|aac)$/i;
 
+function parseUrl(raw, base) {
+    if (typeof URL === 'function') {
+        try {
+            var w = base ? new URL(raw, base) : new URL(raw);
+            return {
+                protocol: w.protocol,
+                auth: (w.username || w.password) ? (w.username + ':' + w.password) : null,
+                hostname: w.hostname,
+                port: w.port || null,
+                pathname: w.pathname,
+                path: w.pathname + w.search,
+                href: w.href
+            };
+        } catch (e) { return null; }
+    }
+    try {
+        var urlLib = require('url');
+        var u = base ? urlLib.parse(urlLib.resolve(base, raw)) : urlLib.parse(raw);
+        if (u) u.href = urlLib.format(u);
+        return u;
+    } catch (e) { return null; }
+}
 function allowed(u) {
-    return !!u && u.protocol === 'https:' && !u.auth && (!u.port || u.port === '443') &&
+    return !!u && u.protocol === 'https:' && !u.auth && !u.username && !u.password && (!u.port || u.port === '443') &&
         HOST_RE.test(String(u.hostname || '')) && PATH_RE.test(String(u.pathname || ''));
 }
 function clampInt(v, lo, hi, def) {
@@ -48,7 +69,7 @@ function get(u, headers, timeoutMs, redirects, cb) {
         var st = res.statusCode || 0, chunks = [], total = 0;
         if (st >= 300 && st < 400 && res.headers.location && redirects < MAX_REDIRECTS) {
             res.resume();
-            var nu = urlLib.parse(urlLib.resolve(urlLib.format(u), res.headers.location));
+            var nu = parseUrl(res.headers.location, u.href);
             if (!allowed(nu)) { fin(new Error('REDIRECT_NOT_ALLOWED'), st); return; }
             done = true;
             get(nu, headers, timeoutMs, redirects + 1, cb);
@@ -69,8 +90,7 @@ function get(u, headers, timeoutMs, redirects, cb) {
     req.end();
 }
 function fetchMedia(payload, callback) {
-    var url = String(payload && payload.url || ''), u = null, headers, t0 = Date.now();
-    try { u = urlLib.parse(url); } catch (e) {}
+    var url = String(payload && payload.url || ''), u = parseUrl(url), headers, t0 = Date.now();
     if (!allowed(u)) {
         callback({ returnValue: false, sttvMedia: true, status: 403, errorCode: 'URL_NOT_ALLOWED' });
         return;

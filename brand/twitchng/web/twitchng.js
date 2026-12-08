@@ -27,7 +27,7 @@
  */
 (function (w) {
     'use strict';
-    var VERSION = '1.0.0', PRE = false, PRE_N = '', YEAR = '2026', doc = w.document, root = doc && doc.documentElement;
+    var VERSION = '1.1.0', PRE = false, PRE_N = '', YEAR = '2026', doc = w.document, root = doc && doc.documentElement;
     if (!root || w.TwitchNG) return;
     function lsGet(k) { try { return w.localStorage.getItem(k); } catch (e) { return null; } }
     function lsSet(k, v) { try { if (v === null) w.localStorage.removeItem(k); else w.localStorage.setItem(k, v); } catch (e) {} }
@@ -116,22 +116,17 @@
             newsTitle: 'Что нового',
             aboutLabel: 'О приложении',
             news: [
-                'Редизайн плеера (Этап 3): новые векторные значки управления Lucide (острые углы), современный прогресс-бар с фиолетовым градиентом, круглая кнопка Play/Pause, стеклянные кнопки OSD и обновлённые диалоги качества потока и окончания стрима.',
+                'Оптимизация OSD плеера и диалогов: убрана тяжёлая анимация box-shadow на кнопках управления — переключение фокуса во время воспроизведения VOD стало плавнее.',
+                'Автоматический возврат качества после понижения (движок 1.3.9): при восстановлении скорости сети качество плавно повышается обратно с уведомлением.',
+                'Плавный возврат на 1× без стоп-кадра: устранён фриз при выходе из ускорения VOD.',
+                'Обновлённый парсер URL (WHATWG URL) в встроенном медиа-сервисе с сохранением строгой проверки доменов Twitch.',
+                'Редизайн плеера: векторные значки управления Lucide (острые углы), прогресс-бар с фиолетовым градиентом, круглая кнопка Play/Pause, стеклянные кнопки OSD и обновлённые диалоги качества потока и окончания стрима.',
                 'Новый интерфейс Next-Gen: шрифт Onest, чёткие значки, крупные карточки «В эфире» со зрителями на превью, ' +
                     'новые карточки записей, клипов, категорий и каналов, боковое меню и шапка; чистый чёрный фон для OLED.',
                 'Русский текст: подсказки и названия без сокращений и опечаток, даты «5 мая», «Контент для взрослых».',
                 'Заставка при запуске — «Twitch Next-Gen», приветствие при первом запуске в том же стиле.',
-                'Пакет приложения стал меньше: около 1 МБ вместо 6 МБ (убраны неиспользуемые картинки).',
-                'Исправлена утечка памяти при смене скорости: закрытая запись больше не занимает память.',
-                'Смена качества записи (в том числе на 2×) больше не начинает её с 00:00.',
-                'Быстрая серия смен скорости сразу после возврата к 1× больше не сбрасывает запись в 00:00; после тихого начала записи нет ложного сообщения о тишине аудио-движка.',
-                'На webOS 25 запись больше не замирает и не начинается с 00:00 после возврата к 1×, смены качества или сбоя ускорения.',
-                'Медленная сеть на 2× — сначала снижается качество, а не скорость; обрыв сети до ~1,5 мин запись не закрывает.',
-                'Клипы (MP4) на webOS 25 играют на 1× — их скорость меняет только сам телевизор, приложение об этом сообщает.',
-                'Скорость записей 0.25–2× с сохранением высоты звука — в том числе на webOS 25, где телевизор сам скорость не меняет.',
-                'Быстрая смена скорости: запросы объединяются, позиция не сбрасывается в 00:00, после сбоя следующее нажатие пробует снова.',
-                'OLED-тема с чистым чёрным (по умолчанию), новый стартовый экран, разделы «О программе» и «Что нового».',
-                'Всё приложение внутри пакета: без внешнего хостинга, без проверки обновлений и без аналитики стороннего проекта.'
+                'Пакет приложения около 1 МБ вместо 6 МБ; устранены утечки памяти при смене скорости.',
+                'Скорость записей 0.25–2× с сохранением высоты звука — в том числе на webOS 25; без внешнего хостинга и аналитики.'
             ],
             preNote: 'Предварительная версия: 1.0.0 станет релизом, когда все найденные проблемы будут исправлены.'
         },
@@ -156,21 +151,16 @@
             newsTitle: 'What\'s new',
             aboutLabel: '',
             news: [
-                'Player redesign (Stage 3): modern sharp Lucide vector control icons, sleek purple OLED gradient progress bar, circular Play/Pause button, glass OSD buttons and updated stream quality / end-of-stream dialogs.',
-                'New Next-Gen interface: the Onest font, crisp icons, large live cards with viewers on the picture, ' +
+                'Player OSD & dialogs optimization: removed heavy box-shadow transitions on control buttons for smoother focus navigation during VOD playback.',
+                'Automatic quality step-up (engine 1.3.9): automatically restores stream quality once network bandwidth recovers, with an on-screen toast.',
+                'Smooth return to 1× without freeze frames when leaving VOD speed-up.',
+                'Upgraded built-in media service URL parsing to WHATWG URL while keeping strict Twitch CDN allowlists.',
+                'Player redesign: sharp Lucide vector control icons, purple OLED gradient progress bar, circular Play/Pause button, glass OSD buttons and updated quality / end-of-stream dialogs.',
+                'Next-Gen interface: the Onest font, crisp icons, large live cards with viewers on the picture, ' +
                     'new video, clip, category and channel cards, side menu and header; pure black background for OLED.',
                 'Launch screen: "Twitch Next-Gen", with a first-run welcome in the same style.',
-                'Smaller package: about 1 MB instead of 6 MB (unused images removed).',
-                'Memory leak fixed for speed changes: a closed video no longer holds memory.',
-                'Changing the quality of a video (also at 2×) no longer restarts it from 00:00.',
-                'A quick series of speed changes right after going back to 1× no longer sends the video to 00:00; no false "audio engine is silent" message after a quiet start.',
-                'On webOS 25 a video no longer freezes or restarts from 00:00 after going back to 1×, a quality change or a speed-up failure.',
-                'Slow network at 2× — the quality steps down first, not the speed; a network drop of up to ~1.5 min no longer closes the video.',
-                'Clips (MP4) play at 1× on webOS 25 — only the TV itself can change their speed, and the app says so.',
-                'Pitch-preserving 0.25–2× speed for videos, also on webOS 25 where the TV ignores the playback rate itself.',
-                'Fast speed changes: requests are merged, the position never jumps to 00:00, after a failure the next press retries.',
-                'OLED theme with true black (default), a new start screen, About and What\'s new.',
-                'The whole app ships inside the package: no external hosting, no update checks, no third-party analytics.'
+                'Compact ~1 MB package; memory leaks fixed for VOD speed changes.',
+                'Pitch-preserving 0.25–2× speed for videos (also on webOS 25); self-contained with no external hosting or third-party analytics.'
             ],
             preNote: 'Pre-release: 1.0.0 becomes a release once every reported issue is fixed.'
         }

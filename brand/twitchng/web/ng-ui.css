@@ -133,13 +133,18 @@ html.ng-ui #side_panel_fix .side_panel_new_icons i { color: inherit !important; 
 html.ng-ui #side_panel_fix .side_panel_new_icons_start { color: var(--ng-accent-2) !important; }
 html.ng-ui #side_panel_fix .side_panel_new_icons_start i { background: rgba(145, 70, 255, .2); box-shadow: inset 0 0 0 1px rgba(191, 148, 255, .28); }
 html.ng-ui #side_panel_fix .side_panel_new_img { box-shadow: 0 0 0 .28vh var(--ng-raised); }
+html.ng-ui #side_panel_movel.ng-side-open ~ #side_panel_fix .side_panel_new_icons_start i,
 html.ng-ui #side_panel_movel[style*="translateX(5%)"] ~ #side_panel_fix .side_panel_new_icons_start i { background: none; box-shadow: none; }
+html.ng-ui #side_panel_movel.ng-side-open ~ #side_panel_fix .side_panel_new_icons,
 html.ng-ui #side_panel_movel[style*="translateX(5%)"] ~ #side_panel_fix .side_panel_new_icons { color: var(--ng-mute) !important; }
+html.ng-ui #side_panel_movel.ng-side-open ~ #side_panel_fix .side_panel_new_icons_start,
 html.ng-ui #side_panel_movel[style*="translateX(5%)"] ~ #side_panel_fix .side_panel_new_icons_start { color: var(--ng-accent-2) !important; }
+html.ng-ui #side_panel_movel.ng-side-open ~ #side_panel_fix .ng-row-focus,
 html.ng-ui #side_panel_movel[style*="translateX(5%)"] ~ #side_panel_fix .ng-row-focus { color: #fff !important; }
 
 /* ---------------------------------------------------------------- side menu (open): black panel + scrim, the focused row = a purple pill */
 html.ng-ui #side_panel_movel { background: transparent !important; }
+html.ng-ui #side_panel_movel.ng-side-open,
 html.ng-ui #side_panel_movel[style*="translateX(5%)"] { background: var(--ng-bg) !important;
     box-shadow: 0 0 0 200vw rgba(0, 0, 0, .62), 1px 0 0 var(--ng-line) !important; }
 html.ng-ui #side_panel_movel .side_panel_new_icons_text_holder, html.ng-ui #side_panel_movel .side_panel_new_text_options { border: 0 !important; border-image: none !important;
@@ -193,7 +198,7 @@ html.ng-ui .stream_cell_period { width: auto !important; padding: 0 !important; 
 html.ng-ui .stream_cell_period:first-child { margin-left: 1.5%; }
 html.ng-ui .stream_thumbnail_channel_vod { width: auto !important; height: auto !important; margin: 0 !important; padding: .8vh 2vh .85vh 1.7vh !important;
     border: 0 !important; border-radius: 1.3vh; background: rgba(255, 255, 255, .06) !important; box-shadow: inset 0 0 0 1px var(--ng-line);
-    transition: background-color .15s ease-out, box-shadow .15s ease-out; }
+    transition: background-color .15s ease-out; }
 html.ng-ui .stream_channel_follow_game { width: auto !important; transform: none !important; text-shadow: none !important; text-align: left !important; white-space: nowrap;
     font: 600 2.05vh/1 var(--ng-font) !important; color: var(--ng-text-2) !important; }
 html.ng-ui .stream_channel_follow_game i { color: inherit !important; font-size: 1.1em !important; }
@@ -323,7 +328,7 @@ html.ng-ui .pause_button { width: 5.4vh !important; height: 5.4vh !important; bo
     display: inline-flex !important; align-items: center !important; justify-content: center !important;
     background: rgba(255, 255, 255, .1) !important; box-shadow: inset 0 0 0 1px var(--ng-line) !important;
     border: 0 !important; color: #fff !important; padding: 0 !important;
-    transition: transform .15s ease-out, background .15s ease-out, box-shadow .15s ease-out !important; }
+    transition: transform .15s ease-out !important; }
 html.ng-ui .pause_button i { font-size: 2.6vh !important; }
 html.ng-ui .pause_button.progress_bar_div_focus {
     background: linear-gradient(90deg, #9146ff, #7a2ff0) !important; color: #fff !important;
@@ -347,7 +352,7 @@ html.ng-ui .controls_button { width: 5vh !important; height: 5vh !important; dis
     align-items: center !important; justify-content: center !important; border-radius: 1.2vh !important;
     background: rgba(255, 255, 255, .08) !important; box-shadow: inset 0 0 0 1px var(--ng-line) !important;
     border: 0 !important; color: var(--ng-text-2) !important; padding: 0 !important;
-    transition: transform .15s ease-out, background .15s ease-out, box-shadow .15s ease-out !important; }
+    transition: transform .15s ease-out !important; }
 html.ng-ui .controls_button i { font-size: 2.5vh !important; }
 html.ng-ui .controls_button.progress_bar_div_focus {
     background: linear-gradient(90deg, #9146ff, #7a2ff0) !important; color: #fff !important;
@@ -375,7 +380,7 @@ html.ng-ui .exit_text { font-family: var(--ng-font) !important; font-weight: 600
     color: var(--ng-text) !important; text-shadow: none !important; }
 html.ng-ui .button_dialog { border-radius: 1.2vh !important; background: rgba(255, 255, 255, .08) !important; border: 0 !important;
     box-shadow: inset 0 0 0 1px var(--ng-line) !important; color: var(--ng-text-2) !important; font-family: var(--ng-font) !important;
-    font-weight: 600 !important; font-size: 2.2vh !important; padding: 1vh 2.4vh !important; transition: background .15s ease-out, box-shadow .15s ease-out, color .15s ease-out !important; }
+    font-weight: 600 !important; font-size: 2.2vh !important; padding: 1vh 2.4vh !important; transition: color .15s ease-out !important; }
 html.ng-ui .button_dialog.button_dialog_focused, html.ng-ui .button_dialog_focused {
     background: linear-gradient(90deg, #9146ff, #7a2ff0) !important; color: #fff !important;
     box-shadow: 0 0 0 .37vh var(--ng-accent-2), 0 .8vh 3vh rgba(145, 70, 255, .45) !important; }
@@ -389,7 +394,7 @@ html.ng-ui .about_dialogs .settings_value_focus { color: var(--ng-accent-2) !imp
 /* end of stream dialog */
 html.ng-ui #dialog_end_stream { background: rgba(0, 0, 0, .88) !important; font-family: var(--ng-font) !important; }
 html.ng-ui .dialog_end_stream_text { font-family: var(--ng-font) !important; font-weight: 700 !important; font-size: 3.8vh !important; color: var(--ng-text) !important; text-shadow: none !important; }
-html.ng-ui .dialog_end_icons { background: rgba(255, 255, 255, .06) !important; border-radius: var(--ng-r) !important; border: 1px solid var(--ng-line) !important; transition: transform .15s ease-out, box-shadow .15s ease-out, background .15s ease-out !important; }
+html.ng-ui .dialog_end_icons { background: rgba(255, 255, 255, .06) !important; border-radius: var(--ng-r) !important; border: 1px solid var(--ng-line) !important; transition: transform .15s ease-out !important; }
 html.ng-ui .dialog_end_icons.dialog_end_icons_focus, html.ng-ui .dialog_end_icons_focus {
     background: linear-gradient(135deg, rgba(145, 70, 255, .35), rgba(122, 47, 240, .2)) !important; border-color: var(--ng-accent-2) !important;
     box-shadow: 0 0 0 .37vh var(--ng-accent-2), 0 .8vh 3vh rgba(145, 70, 255, .45) !important; transform: scale(1.05) !important; }

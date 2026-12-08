@@ -23,10 +23,11 @@ const no = [['http://usher.ttvnw.net/vod/1.m3u8', 'http'], ['https://127.0.0.1/a
   ['https://a.ttvnw.net./a.ts', 'trailing dot'], ['file:///etc/passwd', 'file:'], ['ftp://a.ttvnw.net/a.ts', 'ftp:'], ['//a.ttvnw.net/a.ts', 'protocol-relative'],
   ['https://127.0.0.1\\.ttvnw.net/a.ts', 'backslash trick'], ['https://127.0.0.1#.ttvnw.net/a.ts', 'hash trick'], ['https://127.0.0.1?.ttvnw.net/a.ts', 'query trick'],
   ['https://127.0.0.1%2f.ttvnw.net/a.ts', 'encoded slash'], ['javascript:alert(1)//a.ttvnw.net/a.ts', 'javascript:'], ['', 'empty']];
-ok(yes.every((u) => svc.allowed(urlLib.parse(u))), 'allowlist: ' + yes.length + ' real Twitch media URL shapes pass', yes.filter((u) => !svc.allowed(urlLib.parse(u))));
-const leaked = no.filter(([u]) => { let p = null; try { p = urlLib.parse(u); } catch (e) { return false; } return svc.allowed(p); });
+const parseU = (u) => { try { return new URL(u); } catch (e) { return null; } };
+ok(yes.every((u) => svc.allowed(parseU(u))), 'allowlist: ' + yes.length + ' real Twitch media URL shapes pass', yes.filter((u) => !svc.allowed(parseU(u))));
+const leaked = no.filter(([u]) => svc.allowed(parseU(u)));
 ok(leaked.length === 0, 'allowlist: ' + no.length + ' bad URLs rejected (http, IPs, suffix/userinfo/backslash/hash tricks, ports, non-media)', leaked);
-ok(svc.version === '1.2.1', 'version 1.2.1', svc.version);
+ok(svc.version === '1.2.2', 'version 1.2.2', svc.version);
 
 // ---- 2. fetchMedia against a scripted https.request (no network): what is requested, redirects, caps
 let routes = {}, seen = [], throwNext = false;
@@ -97,7 +98,7 @@ const s = new Service(); let origCalls = 0;
 s.register('fetchPlaylist', () => { origCalls++; }); s.register('other', () => { origCalls += 100; });
 const call = (name, payload) => new Promise((res) => { s.h[name]({ payload, respond: res }); setTimeout(() => res('__no_response__'), 50); });
 r = await call('fetchPlaylist', { sttvMedia: true, ping: true });
-ok(r && r.pong === true && r.version === '1.2.1' && origCalls === 0, 'luna: {sttvMedia:true, ping:true} -> pong 1.2.1, app handler not called', r);
+ok(r && r.pong === true && r.version === '1.2.2' && origCalls === 0, 'luna: {sttvMedia:true, ping:true} -> pong 1.2.2, app handler not called', r);
 r = await call('fetchPlaylist', { url: 'https://usher.ttvnw.net/api/channel/hls/x.m3u8' });
 ok(origCalls === 1 && r === '__no_response__', 'luna: payload without sttvMedia goes to the app\'s own handler untouched', { origCalls });
 r = await call('fetchPlaylist', { sttvMedia: 'true', ping: true });

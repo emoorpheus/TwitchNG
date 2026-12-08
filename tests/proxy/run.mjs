@@ -45,7 +45,7 @@ const get = (p, opt = {}) => new Promise((res, rej) => {
   q.on('error', rej); q.end();
 });
 let r = await get('/health');
-ok(r.st === 200 && /sttv-cors-proxy 1\.1\.0 ok/.test(r.b) && r.h['access-control-allow-origin'] === '*' && r.h['x-content-type-options'] === 'nosniff', '/health: 200 + CORS + nosniff', { st: r.st, b: r.b });
+ok(r.st === 200 && /sttv-cors-proxy 1\.1\.1 ok/.test(r.b) && r.h['access-control-allow-origin'] === '*' && r.h['x-content-type-options'] === 'nosniff', '/health: 200 + CORS + nosniff', { st: r.st, b: r.b });
 r = await get('/', { method: 'OPTIONS' });
 ok(r.st === 204 && r.h['access-control-allow-private-network'] === 'true' && /Range/.test(r.h['access-control-allow-headers']), 'OPTIONS preflight: 204, Range allowed, Private-Network allowed', r.h);
 r = await get('/https://a.ttvnw.net/v/1.ts', { method: 'POST' });

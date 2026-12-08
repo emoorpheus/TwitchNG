@@ -1,0 +1,19 @@
+{
+  "name": "twitch-ng",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Twitch NG (Next-Gen) — unofficial Twitch client for LG webOS Smart TVs with pitch-preserving VOD speed engine and OLED Next-Gen UI",
+  "license": "GPL-3.0-only",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "npm run test:hygiene && npm run test:service && npm run test:proxy && npm run test:engine && npm run test:deploy",
+    "test:hygiene": "node tests/hygiene.mjs",
+    "test:service": "node tests/service/run.mjs",
+    "test:proxy": "node tests/proxy/run.mjs",
+    "test:engine": "node tests/app/restore-unit.mjs && node tests/app/stepup-unit.mjs",
+    "test:deploy": "sh tests/deploy/run.sh",
+    "build": "node build/build-app.mjs --brand twitchng --source-url https://github.com/emoorpheus/TwitchNG"
+  }
+}

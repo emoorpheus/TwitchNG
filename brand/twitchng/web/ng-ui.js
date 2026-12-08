@@ -20,7 +20,7 @@
     'use strict';
     var d = w.document, html = d && d.documentElement;
     if (!html || w.NgUi) return;
-    var VERSION = '1.0.0', stats = { passes: 0, cards: 0, chrome: 0 };
+    var VERSION = '1.1.0', stats = { passes: 0, cards: 0, chrome: 0 };
 
     function has(el, c) { return !!el && el.nodeType === 1 && (' ' + el.className + ' ').indexOf(' ' + c + ' ') >= 0; }
     function setClass(el, c, on) {
@@ -161,7 +161,11 @@
     // ---- side panel / header
     var BOTTOM = ['ng-ico-settings', 'ng-ico-about', 'ng-ico-controls', 'ng-ico-exit', 'ng-ico-news'];
     function side() {
-        var i, fx, mv, f, act;
+        var i, fx, mv, f, act, sp = byId('side_panel_movel'), tr;
+        if (sp) {
+            tr = (sp.style && sp.style.transform) || '';
+            setClass(sp, 'ng-side-open', /translateX\(\s*5%\s*\)|translate3d\(\s*5%/i.test(tr));
+        }
         setClass(byId('side_panel_new_holder'), 'ng-icons', true);
         for (i = 10; i <= 14; i++) setClass(byId('side_panel_movel_new_' + i), BOTTOM[i - 10], true);
         for (i = 0; i < 10; i++) {   // open menu: the focused row / current section also lights the rail icon of that row

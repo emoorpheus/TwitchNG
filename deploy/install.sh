@@ -70,7 +70,7 @@ ROOT=/media/developer/sttv_speed_backups
 BK=$ROOT/$TS
 mkdir -p "$BK/js" "$BK/svc"
 cp -p "$IDX" "$BK/index.html"
-echo "$IDX" > "$BK/IDX"; echo "$JSDIR" > "$BK/JSDIR"; echo "$SVC" > "$BK/SVC"
+echo "$IDX" > "$BK/IDX"; echo "$JSDIR" > "$BK/JSDIR"; echo "$SVC" > "$BK/SVC_PATH"
 for f in sttv-speed.js sttv-v2b.js sttv-hls.min.js; do [ -f "$JSDIR/$f" ] && cp -p "$JSDIR/$f" "$BK/js/" || true; done
 if [ -f "$JSDIR/webosCompatBridge.js" ]; then
   cp -p "$JSDIR/webosCompatBridge.js" "$BK/js/webosCompatBridge.js"
@@ -106,17 +106,17 @@ fail() {
   exit 3
 }
 # index.html: drop older tags (any path / version), insert after the bridge tag (fallback: before main.js)
-sed -i 's#<script src="[^"]*sttv-speed\.js[^"]*"[^>]*></script>##g' "$IDX"
-sed -i 's#\(<script src="[^"]*webosCompatBridge\.js[^"]*"[^>]*></script>\)#\1'"$TAG"'#' "$IDX"
-grep -q 'sttv-speed.js' "$IDX" || sed -i 's#<script src="[^"]*main\.js#'"$TAG"'&#' "$IDX"
-[ "$(grep -o 'sttv-speed\.js' "$IDX" | wc -l)" = 1 ] || fail "script tag not inserted exactly once"
+sed 's#<script src="[^"]*sttv-speed\.js[^"]*"[^>]*></script>##g' "$IDX" > "$IDX.sttv" && mv "$IDX.sttv" "$IDX"
+sed 's#\(<script src="[^"]*webosCompatBridge\.js[^"]*"[^>]*></script>\)#\1'"$TAG"'#' "$IDX" > "$IDX.sttv" && mv "$IDX.sttv" "$IDX"
+grep -q 'sttv-speed.js' "$IDX" || { sed 's#<script src="[^"]*main\.js#'"$TAG"'&#' "$IDX" > "$IDX.sttv" && mv "$IDX.sttv" "$IDX"; }
+[ "$(grep -o 'sttv-speed\.js' "$IDX" | wc -l | tr -d ' ')" = 1 ] || fail "script tag not inserted exactly once"
 grep -q 'webosCompatBridge.js' "$IDX" || echo "warning: webosCompatBridge.js tag not found (tag was put before main.js)"
 echo "index.html: tag ok ($TAG)"
 if [ "$SERVICE" = 1 ]; then
   # remove v1.1 lines (install(module.exports), wherever an older installer appended them)
   for f in "$SVC"/*.js; do
     [ "$(basename "$f")" = sttv_media_fetch.js ] && continue
-    grep -q 'sttv_media_fetch' "$f" && { sed -i '/sttv_media_fetch/d' "$f"; echo "service: removed old hook line from $(basename "$f")"; } || true
+    grep -q 'sttv_media_fetch' "$f" && { sed '/sttv_media_fetch/d' "$f" > "$f.sttv" && mv "$f.sttv" "$f"; echo "service: removed old hook line from $(basename "$f")"; } || true
   done
   F=$SVC/$MAIN
   SL=$(head -n 20 "$F" | grep -n "^[[:space:]]*[\"']use strict[\"']" | head -1 | cut -d: -f1 || true)

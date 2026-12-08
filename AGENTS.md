@@ -16,7 +16,7 @@ Canonical instructions for AI coding agents (Codex, Claude Code, Gemini CLI, ...
 
 | Path | What |
 | --- | --- |
-| `sttv-speed/sttv-speed.js` | engine, ES5, `VERSION` here (e.g. `1.3.8`) |
+| `sttv-speed/sttv-speed.js` | engine, ES5, `VERSION` here (e.g. `1.3.9`) |
 | `sttv-speed/sttv-v2b.js` | v2b MSE hook, ES2015, GPL-3.0-only; `sttv-hls.min.js` vendored hls.js (do not edit) |
 | `brand/twitchng/web/twitchng.{js,css}` | Twitch NG layer, ES5: intro, OLED preset, About, What's new; `PRE_N` here |
 | `brand/twitchng/web/ng-ui.{css,js}`, `ng-icons.css`, `fonts/` | Next-Gen UI (in the build since pre-release 06, on by default with the OLED preset; `TWITCHNG_UI='0'` = off): `DESIGN.md`; generators `tools/make-ng-{icons.mjs,fonts.py}` (Onest, Lucide sharp), screenshots `tools/ui-lab.mjs` |

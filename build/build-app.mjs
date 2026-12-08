@@ -55,7 +55,7 @@ const MAIN_RE = /<script\b(?=[^>]*\bsrc\s*=\s*['"][^'"]*githubio\/js\/main\.js(?
 const SPEED_RE_G = /<script\b(?=[^>]*\bsrc\s*=\s*['"][^'"]*sttv-speed\.js(?:\?[^'"]*)?['"])[^>]*>\s*<\/script>/gi;
 // ---- TwitchNG brand layer (--brand twitchng)
 const BRAND_DIR = path.join(KIT, 'brand', 'twitchng');
-const NG = { id: 'com.twitchng.tv', title: 'Twitch NG', version: '1.0.0', iconColor: { L3: '#9146FF', L4: '#9146FF', A: '#9146FF', B: '#2F6FE0', C: '#2F6FE0' } };
+const NG = { id: 'com.twitchng.tv', title: 'Twitch NG', version: '1.1.0', iconColor: { L3: '#9146FF', L4: '#9146FF', A: '#9146FF', B: '#2F6FE0', C: '#2F6FE0' } };
 const NG_WEB = [['web/twitchng.js', 'githubio/js/twitchng.js'], ['web/twitchng.css', 'githubio/css/twitchng.css'],
     // Next-Gen UI (DESIGN.md; on by default, twitchng.js switches html.ng-ui + these two stylesheets): layout / tokens / NG Sans,
     // Lucide icons (GENERATED: tools/make-ng-icons.mjs), the text reshaping layer, the font (GENERATED: tools/make-ng-fonts.py)
