@@ -20,7 +20,8 @@ const res = await page.evaluate(async () => {
   const hook = STTVMseHook.installMseHook(window, { getSpeed: () => speed, onError: e => out.errors.push(String(e && e.message || e)),
     createAudioSink: () => ({ configure() {}, push() {}, discard() {}, reset() {}, destroy() {} }), onRateRequest() {}, onNativeAudio() {} });
   const out = { version: STTVMseHook.version, errors: [], cases: [] };
-  const VID = 'video/mp4; codecs="avc1.4d401f"', AUD = 'audio/mp4; codecs="mp4a.40.2"';
+  const VID = ['video/mp4; codecs="avc1.4d401f"', 'video/webm; codecs="vp8"', 'video/webm; codecs="vp9"'].find((t) => MediaSource.isTypeSupported(t));
+  const AUD = ['audio/mp4; codecs="mp4a.40.2"', 'audio/webm; codecs="opus"'].find((t) => MediaSource.isTypeSupported(t));
   async function run(S, preDur, postDur, order) {
     speed = S;
     const v = document.createElement('video'); document.body.appendChild(v);
@@ -67,7 +68,8 @@ async function liveMediaSource() {
 }
 const leak = { before: await liveMediaSource() };
 leak.afterRevoke = await page.evaluate(async () => {
-  const VID = 'video/mp4; codecs="avc1.4d401f"', AUD = 'audio/mp4; codecs="mp4a.40.2"';
+  const VID = ['video/mp4; codecs="avc1.4d401f"', 'video/webm; codecs="vp8"', 'video/webm; codecs="vp9"'].find((t) => MediaSource.isTypeSupported(t));
+  const AUD = ['audio/mp4; codecs="mp4a.40.2"', 'audio/webm; codecs="opus"'].find((t) => MediaSource.isTypeSupported(t));
   const hook = window.__leakHook = STTVMseHook.installMseHook(window, { getSpeed: () => 2, onError() {}, onRateRequest() {}, onNativeAudio() {},
     createAudioSink: () => ({ configure() {}, push() {}, discard() {}, reset() {}, destroy() {} }) });
   for (let i = 0; i < 12; i++) {
