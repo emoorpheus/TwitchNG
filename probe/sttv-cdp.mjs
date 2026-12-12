@@ -136,10 +136,10 @@ const ensureProbe = `(function(){ if (!window.STTVProbe) { ${'__PROBE__'} } })()
       try {
         if (!c) { const t = await pick(); c = await connect(t); fs.appendFileSync(file, J({ at: new Date().toISOString(), connect: (t.url || '').slice(0, 120) }) + '\n'); }
         const r = await evaluate(c, SAMPLE), at = new Date().toISOString();
-        if (r && lastUp !== null && r.up < lastUp) r.pageReloaded = true;
+        if (r && typeof lastUp === 'number' && typeof r.up === 'number' && r.up < lastUp) r.pageReloaded = true;
         if (r && typeof r.uiMs === 'number' && typeof lastUi === 'number' && lastUi > 5000 && r.uiMs < 1500 && !r.pageReloaded) r.warn = 'UI position jumped to ~0 (' + lastUi + ' -> ' + r.uiMs + ' ms)';
         fs.appendFileSync(file, J({ at, ...r }) + '\n');
-        if (r) { lastUi = r.uiMs; lastUp = r.up; }
+        if (r && typeof r.up === 'number') { lastUi = r.uiMs; lastUp = r.up; }
         if (r && (n++ % Math.max(1, Math.round(5000 / every)) === 0 || r.warn))
           console.log(at.slice(11, 19), r.noEngine ? 'no engine' : `${r.app} x${r.speed} v2b=${r.v2b} ui=${r.uiMs} ct=${r.ct} hold=${r.hold ? r.hold.why : '-'} ahead=${r.aheadS} heap=${r.heapMB}MB${r.net ? ' net=' + r.net.bwEstMbps + '/' + r.net.needMbps + 'Mbps ' + (r.variant || '') : ''} ev+${(r.ev || []).length}${r.warn ? '  WARN ' + r.warn : ''}`);
       } catch (e) {
