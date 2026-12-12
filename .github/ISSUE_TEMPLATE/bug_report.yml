@@ -1,0 +1,67 @@
+name: Bug report
+description: Report a bug in Twitch NG on LG webOS or in the build/proxy tools
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue. Please fill in the fields below so we can reproduce it.
+  - type: input
+    id: tv_model
+    attributes:
+      label: TV model
+      description: Example: LG OLED65C4, LG OLED55CX
+      placeholder: LG OLED...
+    validations:
+      required: true
+  - type: input
+    id: webos_version
+    attributes:
+      label: webOS version
+      description: Settings -> General -> System -> TV Information -> webOS TV Version
+      placeholder: e.g. 24 (9.x) / 25 (10.3.0) / 5.x
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: Twitch NG version
+      description: Shown in About / Settings (or the .ipk filename)
+      placeholder: e.g. 1.1.1
+    validations:
+      required: true
+  - type: dropdown
+    id: context
+    attributes:
+      label: Where did it happen?
+      options:
+        - Live stream
+        - VOD (normal 1x speed)
+        - VOD (speed != 1x)
+        - Clip
+        - Browse / Search / Home UI
+        - Build / Install / Proxy
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open...
+        2. Play VOD and set speed to 1.5x...
+        3. ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / probe output (optional)
+      description: Remove any TV IP address or personal tokens before pasting.
+      render: text

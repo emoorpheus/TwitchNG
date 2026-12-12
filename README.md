@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/emoorpheus/TwitchNG/releases/latest"><img src="https://img.shields.io/badge/release-v1.1.1-9146FF.svg?style=flat-square" alt="Latest Release" /></a>
+  <a href="https://github.com/emoorpheus/TwitchNG/releases/latest"><img src="https://img.shields.io/github/v/release/emoorpheus/TwitchNG?style=flat-square&color=9146FF" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/webOS-3.0%2B%20%7C%2022%2B%20%7C%2024%2B%20%7C%2025%2B-brightgreen.svg?style=flat-square" alt="Supported webOS" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg?style=flat-square" alt="License" /></a>
   <img src="https://img.shields.io/badge/lang-English%20%7C%20Русский-orange.svg?style=flat-square" alt="Languages" />
