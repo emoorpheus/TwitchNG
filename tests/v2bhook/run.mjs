@@ -7,7 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const HOOK = process.argv[2] || path.join(KIT, 'sttv-speed/sttv-v2b.js');
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/local/bin/chromium', headless: true, args: ['--no-sandbox'] });
+const exe = process.env.CHROMIUM || ['/usr/local/bin/chromium', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => fs.existsSync(p));
+const browser = await chromium.launch({ executablePath: exe, headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage();
 await page.route('https://hook.test/**', r => r.request().url().endsWith('/hook.js')
   ? r.fulfill({ status: 200, contentType: 'application/javascript', body: fs.readFileSync(HOOK) })

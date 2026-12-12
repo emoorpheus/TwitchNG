@@ -7,7 +7,6 @@ import { EventEmitter } from 'node:events';
 const require = createRequire(import.meta.url);
 const https = require('https'), http = require('http');
 const svc = require('../../deploy/service/sttv_media_fetch.js');
-const urlLib = require('url');
 let fails = 0;
 const ok = (c, name, extra) => { console.log((c ? 'PASS ' : 'FAIL ') + name + (extra !== undefined ? '  ' + JSON.stringify(extra).slice(0, 300) : '')); if (!c) fails++; };
 
@@ -23,10 +22,25 @@ const no = [['http://usher.ttvnw.net/vod/1.m3u8', 'http'], ['https://127.0.0.1/a
   ['https://a.ttvnw.net./a.ts', 'trailing dot'], ['file:///etc/passwd', 'file:'], ['ftp://a.ttvnw.net/a.ts', 'ftp:'], ['//a.ttvnw.net/a.ts', 'protocol-relative'],
   ['https://127.0.0.1\\.ttvnw.net/a.ts', 'backslash trick'], ['https://127.0.0.1#.ttvnw.net/a.ts', 'hash trick'], ['https://127.0.0.1?.ttvnw.net/a.ts', 'query trick'],
   ['https://127.0.0.1%2f.ttvnw.net/a.ts', 'encoded slash'], ['javascript:alert(1)//a.ttvnw.net/a.ts', 'javascript:'], ['', 'empty']];
-const parseU = (u) => { try { return new URL(u); } catch (e) { return null; } };
-ok(yes.every((u) => svc.allowed(parseU(u))), 'allowlist: ' + yes.length + ' real Twitch media URL shapes pass', yes.filter((u) => !svc.allowed(parseU(u))));
-const leaked = no.filter(([u]) => svc.allowed(parseU(u)));
-ok(leaked.length === 0, 'allowlist: ' + no.length + ' bad URLs rejected (http, IPs, suffix/userinfo/backslash/hash tricks, ports, non-media)', leaked);
+// test both WHATWG URL (modern Node / webOS 22+) and legacy url.parse() fallback (older webOS Node)
+function runAllowlistTests(label) {
+  const badYes = yes.filter((u) => !svc.allowed(svc.parseUrl(u)));
+  ok(badYes.length === 0, 'allowlist (' + label + '): ' + yes.length + ' real Twitch media URL shapes pass', badYes);
+  const leaked = no.filter(([u]) => svc.allowed(svc.parseUrl(u)));
+  ok(leaked.length === 0, 'allowlist (' + label + '): ' + no.length + ' bad URLs rejected (http, IPs, suffix/userinfo/backslash/hash tricks, ports, non-media)', leaked);
+  const relOk = svc.allowed(svc.parseUrl('/v/2.ts', 'https://a.ttvnw.net/v/1.ts'));
+  const relBad = svc.allowed(svc.parseUrl('http://a.ttvnw.net/v/2.ts', 'https://a.ttvnw.net/v/1.ts'));
+  const relEvil = svc.allowed(svc.parseUrl('//127.0.0.1/v/2.ts', 'https://a.ttvnw.net/v/1.ts'));
+  ok(relOk && !relBad && !relEvil, 'parseUrl relative redirect (' + label + '): valid allowed, http downgrade & protocol-relative loopback rejected', { relOk, relBad, relEvil });
+}
+runAllowlistTests('WHATWG URL');
+const origURL = globalThis.URL;
+try {
+  globalThis.URL = undefined;
+  runAllowlistTests('legacy url.parse');
+} finally {
+  globalThis.URL = origURL;
+}
 ok(svc.version === '1.2.2', 'version 1.2.2', svc.version);
 
 // ---- 2. fetchMedia against a scripted https.request (no network): what is requested, redirects, caps

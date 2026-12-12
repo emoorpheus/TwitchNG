@@ -1,5 +1,5 @@
 /*!
- * sttv-speed.js v1.3.8 - pitch-preserving VOD playback speed for SmartTwitchTV on webOS.
+ * sttv-speed.js v1.3.9 - pitch-preserving VOD playback speed for SmartTwitchTV on webOS.
  * Load AFTER webosCompatBridge.js. Two ways to speed the video up, one audio engine:
  *   native  the platform player honours playbackRate: <video> keeps playing natively at `speed` (muted)
  *   v2b     the platform player ignores playbackRate (LG webOS 25 / M59LA: native HLS and MSE both locked at 1.00x):
@@ -149,7 +149,10 @@
         if (events.length > 400) events.splice(0, events.length - 400);
         if (cfg.debug) { try { w.console.log('[sttv-speed] ' + type, data === undefined ? '' : data); } catch (x) {} }
     }
-    var RU = /^(ru|uk|be|kk)/i.test(String((w.navigator && w.navigator.language) || ''));
+    function isRu() {
+        var l = lsGet('app_lang_string') || (w.navigator && w.navigator.language) || '';
+        return /^"?(ru|uk|be|kk)/i.test(String(l));
+    }
     var MSG = {
         on: ['Скорость %s× · звук: аудио-движок', 'Speed %s× · audio engine'],
         silent: ['Аудио-движок выдаёт тишину (%s)', 'Audio engine output is silent (%s)'],
@@ -171,7 +174,7 @@
         var m = MSG[key];
         if (!m) return;
         var args = Object.prototype.toString.call(arg) === '[object Array]' ? arg : [arg], k = 0;
-        var text = (RU ? m[0] : m[1]).replace(/%s/g, function () { var a = args[k++]; return a === undefined ? '' : String(a); });
+        var text = (isRu() ? m[0] : m[1]).replace(/%s/g, function () { var a = args[k++]; return a === undefined ? '' : String(a); });
         ev('toast', text);
         if (!doc || !doc.body) return;
         try {
@@ -3423,7 +3426,7 @@
             return out;
         });
     }
-    function beepsWord(n) { return RU ? n + (n === 1 ? ' гудок' : (n < 5 ? ' гудка' : ' гудков')) : n + (n === 1 ? ' beep' : ' beeps'); }
+    function beepsWord(n) { return isRu() ? n + (n === 1 ? ' гудок' : (n < 5 ? ' гудка' : ' гудков')) : n + (n === 1 ? ' beep' : ' beeps'); }
     function audioDiag(opts) {
         opts = opts || {};
         if (diagBusy) return Promise.reject(new Error('audioDiag already running'));
@@ -3435,7 +3438,7 @@
             video: v ? { paused: v.paused, ct: +(v.currentTime || 0).toFixed(2), realMuted: mute0, appMuted: !!v.muted, volume: v.volume } : null,
             engine: e ? e.status().audioOut : null, engineCtx: e && e.ctx ? ctxInfo(e.ctx) : null,
             cfg: { actx: cfg.actx, mute: cfg.mute, fresh: cfg.actxFresh }, tests: [], caps: null,
-            ask: RU ? 'Какие номера тестов были СЛЫШНЫ (номер теста = число гудков)?' : 'Which test numbers were AUDIBLE (test number = number of beeps)?' };
+            ask: isRu() ? 'Какие номера тестов были СЛЫШНЫ (номер теста = число гудков)?' : 'Which test numbers were AUDIBLE (test number = number of beeps)?' };
         function setRealMuted(x) { if (v && md && md.set && x !== null) { try { md.set.call(v, !!x); } catch (er) {} } }
         // test 3 holds the hardware mute like the 1.2 MuteGuard did: the bridge's applyAudio() writes muted = false
         var tmpGuard = null;
@@ -3470,24 +3473,25 @@
                 });
             }).then(null, function (er) { fin(); throw er; });
         }
+        var ru = isRu();
         var chain = Promise.resolve()
-            .then(step(1, 'engine_ctx', RU ? 'контекст движка' : 'engine context', function () {
+            .then(step(1, 'engine_ctx', ru ? 'контекст движка' : 'engine context', function () {
                 var c = e && e.ctx && e.ctx.state !== 'closed' ? e.ctx : null;
                 if (!c) return { skipped: 'no_engine' };
                 return ensureRunning(c).then(function () { return beepTrain(c, 1, freq); }).then(function (b) {
                     return { opts: e.ctxOpts || '', ctx: ctxInfo(c), renderedDb: b.renderedDb, clock: b.clock, elementMuted: v ? realMuted(v) : null };
                 });
             }))
-            .then(step(2, 'fresh_default_video_unmuted', RU ? 'новый AudioContext' : 'new AudioContext', function () {
+            .then(step(2, 'fresh_default_video_unmuted', ru ? 'новый AudioContext' : 'new AudioContext', function () {
                 return fresh('default', 2, function () { setRealMuted(false); }, function () { setRealMuted(mute0); });
             }))
-            .then(step(3, 'fresh_default_video_muted', RU ? 'новый AudioContext, видео muted' : 'new AudioContext, video muted', function () {
+            .then(step(3, 'fresh_default_video_muted', ru ? 'новый AudioContext, видео muted' : 'new AudioContext, video muted', function () {
                 return fresh('default', 3, holdMuted, dropMuted);
             }))
-            .then(step(4, 'fresh_48k_playback', RU ? 'AudioContext как в 1.2 (48k/playback)' : 'AudioContext as in 1.2 (48k/playback)', function () {
+            .then(step(4, 'fresh_48k_playback', ru ? 'AudioContext как в 1.2 (48k/playback)' : 'AudioContext as in 1.2 (48k/playback)', function () {
                 return fresh('48k', 4);
             }))
-            .then(step(5, 'mediastream_to_audio_element', RU ? 'WebAudio → <audio>' : 'WebAudio → <audio>', function () {
+            .then(step(5, 'mediastream_to_audio_element', ru ? 'WebAudio → <audio>' : 'WebAudio → <audio>', function () {
                 var r = newContext('default'), c = r.ctx, a, dest, pr = null, playErr = '';
                 if (!c) return { err: r.err || 'no_context' };
                 if (typeof c.createMediaStreamDestination !== 'function') { try { c.close(); } catch (er) {} return { skipped: 'no_MediaStreamDestination' }; }
@@ -3503,7 +3507,7 @@
                     return o;
                 });
             }));
-        if (total === 6) chain = chain.then(step(6, 'wav_in_audio_element', RU ? 'WAV в <audio> (медиаплеер ТВ)' : 'WAV in <audio> (TV media player)', function () {
+        if (total === 6) chain = chain.then(step(6, 'wav_in_audio_element', ru ? 'WAV в <audio> (медиаплеер ТВ)' : 'WAV in <audio> (TV media player)', function () {
             var url = w.URL.createObjectURL(wavBlob(6, freq)), a = doc.createElement('audio'), pr = null, playErr = '';
             a.preload = 'auto'; a.src = url;
             try { pr = a.play(); } catch (er) { playErr = errStr(er); }
@@ -3635,7 +3639,7 @@
             v2bStepDown: v2bStepDown, v2bStepUp: v2bStepUp, v2bNextHigherVariant: v2bNextHigherVariant, v2bKick: v2bKick, v2bAbsorbLoad: v2bAbsorbLoad, v2bRestoreWatch: v2bRestoreWatch, v2bEngageWatch: v2bEngageWatch,
             v2bNetWatch: v2bNetWatch, v2bNetRecover: v2bNetRecover, v2bEngineRetry: v2bEngineRetry, clipRateCheck: clipRateCheck, plCache: plCache,
             plText: plText, v2bAhead: v2bAhead, variantName: variantName, v2bMaintain: v2bMaintain, v2bFail: v2bFail, v2bRestore: v2bRestore,
-            onEngineFail: onEngineFail, toast: toast, MSG: MSG,
+            onEngineFail: onEngineFail, toast: toast, MSG: MSG, isRu: isRu,
             // 1.3.7
             posSample: posSample, qualityKeep: qualityKeep, qualityResume: qualityResume, restartNote: restartNote
         }

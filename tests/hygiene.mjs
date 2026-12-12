@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { KIT } from './_paths.mjs';
 
-const VENDORED = new Set(['sttv-speed/sttv-hls.min.js', 'probe/gate-media.js', 'tests/e2e/hls.min.js', 'tests/e2e/sttv-hls.min.js']);
+const VENDORED = new Set(['sttv-speed/sttv-hls.min.js', 'probe/gate-media.js', 'tests/e2e/hls.min.js', 'tests/e2e/sttv-hls.min.js', 'package-lock.json']);
 const IGNORE_DIRS = /^(?:\.git|node_modules|tests\/testdata|tests\/deploy\/(?:tvroot|bin)|tests\/wav)(?:\/|$)/;
 const IGNORE_FILES = /^(?:tv\.env|.*\.local\.env)$/;
 const BINARY = /\.(?:png|jpe?g|gif|webp|ico|mp4|m4s|ts|aac|wav|ipk|zip|gz|tgz|7z|pdf|woff2?|ttf|otf)$/i;

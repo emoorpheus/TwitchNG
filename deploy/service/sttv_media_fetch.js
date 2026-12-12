@@ -1,5 +1,5 @@
 /*
- * sttv_media_fetch.js 1.2.1 - CORS-free GET of Twitch VOD playlists/segments for sttv-speed.js (SmartTwitchTV webOS).
+ * sttv_media_fetch.js 1.2.2 - CORS-free GET of Twitch VOD playlists/segments for sttv-speed.js (SmartTwitchTV webOS).
  * Lives in the app's JS service dir (services/<appId>.hls/) and is activated by ONE line at the top of the service's
  * main file (package.json "main", e.g. hls_service.js), inserted by deploy/install.sh:
  *   try { require('./sttv_media_fetch').hookService(require('webos-service')); } catch (e) {} // sttv-speed
@@ -146,4 +146,4 @@ function hookService(mod) {
     return true;
 }
 
-module.exports = { install: install, hookService: hookService, fetchMedia: fetchMedia, allowed: allowed, version: VERSION };
+module.exports = { install: install, hookService: hookService, fetchMedia: fetchMedia, allowed: allowed, parseUrl: parseUrl, version: VERSION };

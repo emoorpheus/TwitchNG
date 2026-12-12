@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * sttv-cors-proxy.js 1.1.0 - tiny LAN CORS proxy for sttv-speed.js (only needed if the TV blocks cross-origin XHR and the
+ * sttv-cors-proxy.js 1.1.1 - tiny LAN CORS proxy for sttv-speed.js (only needed if the TV blocks cross-origin XHR and the
  * patched app service isn't available). Twitch media hosts + media file types only. No dependencies, Node >= 8.
  *   node sttv-cors-proxy.js [--port 8787] [--host 0.0.0.0] [--quiet] [--allow-public]
  *   TV: STTVSpeed.setProxy('http://<lan-host>:8787/')   (= localStorage.STTV_SPEED_PROXY)

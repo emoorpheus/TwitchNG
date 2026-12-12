@@ -54,12 +54,47 @@ MAIN=""
 if [ -f "$SVC/package.json" ]; then MAIN=$(sed -n 's/.*"main"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SVC/package.json" | head -1 | sed 's#^\./##'); fi
 [ -n "$MAIN" ] && [ -f "$SVC/$MAIN" ] || MAIN=""
 if [ -z "$MAIN" ]; then for c in hls_service.js service.js index.js hls_playlist_client.js; do [ -f "$SVC/$c" ] && { MAIN=$c; break; }; done; fi
-echo "IDX='$IDX'"; echo "JSDIR='$JSDIR'"; echo "JSREL='$JSREL'"; echo "SVC='$SVC'"; echo "MAIN='$MAIN'"
+printf 'IDX=%s\nJSDIR=%s\nJSREL=%s\nSVC=%s\nMAIN=%s\n' "$IDX" "$JSDIR" "$JSREL" "$SVC" "$MAIN"
 REMOTE
 )
 echo "$DET"
 case "$DET" in *ERR=*) echo "layout detection failed"; exit 2 ;; esac
-eval "$(echo "$DET" | grep -E "^(IDX|JSDIR|JSREL|SVC|MAIN)='")"
+IDX=""; JSDIR=""; JSREL=""; SVC=""; MAIN=""
+NL='
+'
+OLD_IFS=$IFS
+IFS=$NL
+set -f
+for line in $DET; do
+  case "$line" in
+    IDX=*) IDX=${line#IDX=} ;;
+    JSDIR=*) JSDIR=${line#JSDIR=} ;;
+    JSREL=*) JSREL=${line#JSREL=} ;;
+    SVC=*) SVC=${line#SVC=} ;;
+    MAIN=*) MAIN=${line#MAIN=} ;;
+  esac
+done
+set +f
+IFS=$OLD_IFS
+bad_path() { echo "invalid detected path ($1): $2" >&2; exit 2; }
+check_abs_path() {
+  case "$2" in
+    ""|*..*|*[!A-Za-z0-9._/-]*) bad_path "$1" "$2" ;;
+    /media/developer/*) ;;
+    *) bad_path "$1" "$2" ;;
+  esac
+}
+check_rel_path() {
+  case "$2" in
+    ""|/*|*..*|*[!A-Za-z0-9._/-]*) bad_path "$1" "$2" ;;
+  esac
+}
+check_abs_path IDX "$IDX"
+check_abs_path JSDIR "$JSDIR"
+check_abs_path SVC "$SVC"
+check_rel_path JSREL "$JSREL"
+[ -z "$MAIN" ] || check_rel_path MAIN "$MAIN"
+shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 [ "$SERVICE" = 1 ] && [ -z "$MAIN" ] && { echo "service entry not found in $SVC: continuing without service (--no-service)"; SERVICE=0; }
 
 # 2) backup on the TV (/media/developer/sttv_speed_backups/<ts>, first clean one also as 'pristine')
@@ -87,9 +122,9 @@ REMOTE
 
 # 3) upload (cat over ssh: works without scp/sftp on the TV)
 for f in sttv-speed.js sttv-v2b.js sttv-hls.min.js; do
-  $SSH "cat > '$JSDIR/$f.new' && mv '$JSDIR/$f.new' '$JSDIR/$f'" < "$SRC/$f"
+  $SSH "cat > $(shq "$JSDIR/$f.new") && mv $(shq "$JSDIR/$f.new") $(shq "$JSDIR/$f")" < "$SRC/$f"
 done
-[ "$SERVICE" = 1 ] && $SSH "cat > '$SVC/sttv_media_fetch.js.new' && mv '$SVC/sttv_media_fetch.js.new' '$SVC/sttv_media_fetch.js'" < "$SVCJS"
+[ "$SERVICE" = 1 ] && $SSH "cat > $(shq "$SVC/sttv_media_fetch.js.new") && mv $(shq "$SVC/sttv_media_fetch.js.new") $(shq "$SVC/sttv_media_fetch.js")" < "$SVCJS"
 
 # 4) edit index.html + service entry, verify, restore the backup on any failure
 # (ssh joins arguments into one string: an empty one would vanish - the possibly empty MAIN goes last)

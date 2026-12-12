@@ -10,12 +10,23 @@ __pycache__/
 # build output
 dist/
 dist
+dist-*/
 
-# test byproducts
+# OS metadata
+.DS_Store
+**/.DS_Store
+
+# test byproducts and generated logs
 tests/deploy/bin/
 tests/deploy/tvroot/
 tests/deploy/*.log
 tests/deploy/*.md5
+tests/**/*log*.txt
+tests/**/result_*.json
+tests/audiodiag/result.json
+tests/msehook/unit_result.json
+tests/app/build-info*.json
+tests/app/app.jpg
 tests/e2e/sttv-speed.js
 tests/e2e/sttv-v2b.js
 tests/e2e/sttv-hls.min.js

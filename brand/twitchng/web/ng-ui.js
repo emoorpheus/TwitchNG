@@ -1,5 +1,5 @@
 /*
- * ng-ui.js 1.0.0 - Twitch NG "Next-Gen UI" text layer, ES5 (stages 1-3; DESIGN.md).
+ * ng-ui.js 1.1.1 - Twitch NG "Next-Gen UI" text layer, ES5 (stages 1-3; DESIGN.md).
  * Loaded by release/index.html right after twitchng.js (build/build-app.mjs --brand twitchng). twitchng.js switches the UI on / off
  * (html.ng-ui + ng-ui.css / ng-icons.css; localStorage.TWITCHNG_UI = '0' or TwitchNG.ui(false) = the OLED preset look); with the
  * class off this file changes nothing. It reshapes a few texts main.js renders, as DOM post-processing, textContent only:
@@ -20,7 +20,7 @@
     'use strict';
     var d = w.document, html = d && d.documentElement;
     if (!html || w.NgUi) return;
-    var VERSION = '1.1.0', stats = { passes: 0, cards: 0, chrome: 0 };
+    var VERSION = (w.TwitchNG && w.TwitchNG.version) || '1.1.1', stats = { passes: 0, cards: 0, chrome: 0 };
 
     function has(el, c) { return !!el && el.nodeType === 1 && (' ' + el.className + ' ').indexOf(' ' + c + ' ') >= 0; }
     function setClass(el, c, on) {
@@ -207,7 +207,7 @@
     }
 
     // ---- scheduling: changed cards + chrome flags, one pass per frame
-    var pend = [], all = false, wantSide = false, wantHead = false, queued = false, raf = w.requestAnimationFrame || function (f) { return w.setTimeout(f, 16); };
+    var observers = [], pend = [], all = false, wantSide = false, wantHead = false, queued = false, raf = w.requestAnimationFrame || function (f) { return w.setTimeout(f, 16); };
     function pass() {
         queued = false;
         var L = lang(), list = pend, i, sh;
@@ -218,6 +218,10 @@
         for (i = 0; i < list.length; i++) if (list[i].parentNode) (has(list[i], CARD[1]) ? game : card)(list[i], L);
         if (wantSide) { wantSide = false; side(); stats.chrome++; }
         if (wantHead) { wantHead = false; header(L); }
+        // Drain mutations caused by our own DOM edits so they do not trigger a redundant second pass.
+        for (i = 0; i < observers.length; i++) {
+            if (observers[i] && typeof observers[i].takeRecords === 'function') observers[i].takeRecords();
+        }
     }
     function queue() { if (!queued) { queued = true; raf(pass); } }
     function add(h) { if (!h.ngQueued) { h.ngQueued = true; pend.push(h); } }
@@ -239,9 +243,11 @@
         if (pend.length || all) queue();
     }
     function watch(id, fn, opt) {
-        var e = byId(id);
+        var e = byId(id), o;
         if (!e || !w.MutationObserver) return false;
-        new w.MutationObserver(fn).observe(e, opt);
+        o = new w.MutationObserver(fn);
+        o.observe(e, opt);
+        observers.push(o);
         return true;
     }
     var started = false;

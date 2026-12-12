@@ -8,7 +8,7 @@ Canonical instructions for AI coding agents (Codex, Claude Code, Gemini CLI, ...
 - **sttv-speed**: pitch-preserving VOD playback speed (0.25-2x) for SmartTwitchTV on LG webOS 24/25. The engine
   hooks the app's player; where the TV ignores `playbackRate` (webOS 25 native HLS) it switches to **v2b**: a private
   hls.js 1.5.20 + MSE timeline compression, audio through WebAudio WSOLA.
-- **Twitch NG (Next-Gen)**: a separate webOS app (`com.twitchng.tv`, version 1.0.0), built
+- **Twitch NG (Next-Gen)**: a separate webOS app (`com.twitchng.tv`, version 1.1.1), built
   from a SmartTwitchWebOSTV checkout (TBSniller's webOS port of fgl27's SmartTwitchTV) + the engine + the brand layer.
 - License GPL-3.0 (upstream). Not affiliated with Twitch.
 
@@ -33,8 +33,8 @@ Canonical instructions for AI coding agents (Codex, Claude Code, Gemini CLI, ...
 
 ```sh
 node build/build-app.mjs --repo <SmartTwitchWebOSTV checkout> --brand twitchng --out dist-ng [--ares <ares-package>]
-#   -> dist-ng/com.twitchng.tv_1.0.0_all.ipk + SHA256SUMS + build-info.json
-sh tests/run-all.sh dist-ng/com.twitchng.tv_1.0.0_all.ipk [logDir]     # the gate: every line must be "ok"
+#   -> dist-ng/com.twitchng.tv_1.1.1_all.ipk + SHA256SUMS + build-info.json
+sh tests/run-all.sh dist-ng/com.twitchng.tv_1.1.1_all.ipk [logDir]     # the gate: every line must be "ok"
 node tests/hygiene.mjs                                                  # nothing private in the repo (part of run-all)
 python3 brand/twitchng/src/make_assets.py && node brand/twitchng/src/render.mjs   # after any brand change
 ```
@@ -52,8 +52,7 @@ A single suite: `node tests/unit.mjs`, `node tests/app/twitchng.mjs <ipk>`, ... 
    test to make it pass; if a test is wrong, say why in the commit.
 3. **Before handing over a build**: `sh tests/run-all.sh <ipk>` is all `ok`; deliver the IPK with its SHA-256.
 4. **Versions live in one place each**: engine `VERSION` in `sttv-speed.js`, `VERSION` in `twitchng.js`
-   (app version 1.0.0). `probe check` and the tests read them from the sources: do not hardcode versions
-   in tests. A release also needs: the `twitchng.js` header line + What's new (ru and en), the README
+   (app version 1.1.1; `build/build-app.mjs`, `ng-ui.js`, `probe check`, and tests read it dynamically). A release also needs: the `twitchng.js` header line + What's new (ru and en), the `package.json` version, the README
    title + status row + section, the `CODEX_TV_TEST.md` header and "what changed".
 5. **Generated code is generated**: the `<ng-logo>` block in `twitchng.js`, `brand/twitchng/variants/**`, icons and
    splash come from `make_assets.py` / `render.mjs`. Edit the generator, regenerate, commit both.

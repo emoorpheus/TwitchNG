@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * build-app.mjs 1.0.0 - standalone webOS IPK: the TV web app with sttv-speed built in (optional Twitch NG app layer).
+ * build-app.mjs 1.1.1 - standalone webOS IPK: the TV web app with sttv-speed built in (optional Twitch NG app layer).
  * Base: a SmartTwitchWebOSTV checkout (webOS wrapper app + webosCompatBridge.js + the bundled web app in release/),
  * used as is except:
  *   release/index.html   + <script src="githubio/js/sttv-speed.js?v=X" data-v2b="auto"> right after the bridge tag
@@ -9,8 +9,8 @@
  *   appinfo.json         id / version / title;  services.json + package.json: service id <id>.hls;  + LICENSE (GPL text)
  *   index.js             DEFAULT_TARGET_URL (local: release/index.html inside the IPK, hosted: --target-url)
  *   release/             dev-only files dropped (githubio/temp, scripts, main_uncompressed.js, *.xcf; --keep-dev-files)
- * --brand twitchng: "Twitch NG" 1.0.0 (NG = Next-Gen) - a standalone app: id com.twitchng.tv, own version
- *   line (default 1.0.0, independent of the engine), icon / splash from brand/twitchng/variants/<--icon>/,
+ * --brand twitchng: "Twitch NG" (NG = Next-Gen) - a standalone app: id com.twitchng.tv, own version
+ *   line (read from brand/twitchng/web/twitchng.js, independent of the engine), icon / splash from brand/twitchng/variants/<--icon>/,
  *   release/githubio/{js/twitchng.js, css/twitchng.css} (+ <link> in head, <script> after sttv-speed: OLED preset on by
  *   default, intro, About, What's new) + the Next-Gen UI (DESIGN.md: css/ng-ui.css, css/ng-icons.css, js/ng-ui.js,
  *   css/fonts/ng-sans-*.woff2 = Onest, OFL; on by default), main.js exact patches (each with a count check): speed menu
@@ -46,7 +46,7 @@ const ENGINE_DIR = path.join(KIT, 'sttv-speed');
 const SVC_EXT = path.join(KIT, 'deploy', 'service', 'sttv_media_fetch.js');
 const ENGINE_FILES = ['sttv-speed.js', 'sttv-v2b.js', 'sttv-hls.min.js'];
 const UPSTREAM_GIT = 'https://github.com/TBSniller/SmartTwitchWebOSTV.git';
-const DEFAULT_REF = 'v1.1.0';
+const DEFAULT_REF = '439860b950216cb8e6a92baa803bfb3c8b261f16'; // SmartTwitchWebOSTV v1.1.0
 const STOCK_ID = 'com.tbsniller.smarttwitchwebostv';
 const HOOK = "try { require('./sttv_media_fetch').hookService(require('webos-service')); } catch (e) {} // sttv-speed";
 const PRUNE = ['githubio/temp', 'scripts', 'githubio/js/main_uncompressed.js'];      // + **/*.xcf (not used at runtime)
@@ -55,7 +55,14 @@ const MAIN_RE = /<script\b(?=[^>]*\bsrc\s*=\s*['"][^'"]*githubio\/js\/main\.js(?
 const SPEED_RE_G = /<script\b(?=[^>]*\bsrc\s*=\s*['"][^'"]*sttv-speed\.js(?:\?[^'"]*)?['"])[^>]*>\s*<\/script>/gi;
 // ---- TwitchNG brand layer (--brand twitchng)
 const BRAND_DIR = path.join(KIT, 'brand', 'twitchng');
-const NG = { id: 'com.twitchng.tv', title: 'Twitch NG', version: '1.1.0', iconColor: { L3: '#9146FF', L4: '#9146FF', A: '#9146FF', B: '#2F6FE0', C: '#2F6FE0' } };
+// single source of truth for the Twitch NG app version: brand/twitchng/web/twitchng.js
+function ngVersion() {
+    const s = fs.readFileSync(path.join(BRAND_DIR, 'web', 'twitchng.js'), 'utf8');
+    const m = /\bVERSION\s*=\s*'(\d+\.\d+\.\d+)'/.exec(s);
+    if (!m) die('cannot read VERSION from brand/twitchng/web/twitchng.js');
+    return m[1];
+}
+const NG = { id: 'com.twitchng.tv', title: 'Twitch NG', version: ngVersion(), iconColor: { L3: '#9146FF', L4: '#9146FF', A: '#9146FF', B: '#2F6FE0', C: '#2F6FE0' } };
 const NG_WEB = [['web/twitchng.js', 'githubio/js/twitchng.js'], ['web/twitchng.css', 'githubio/css/twitchng.css'],
     // Next-Gen UI (DESIGN.md; on by default, twitchng.js switches html.ng-ui + these two stylesheets): layout / tokens / NG Sans,
     // Lucide icons (GENERATED: tools/make-ng-icons.mjs), the text reshaping layer, the font (GENERATED: tools/make-ng-fonts.py)
@@ -245,8 +252,15 @@ function getRepo(a) {
     if (!a.repo) {
         step('clone ' + UPSTREAM_GIT + ' @ ' + a.ref);
         fs.rmSync(dir, { recursive: true, force: true });
-        fs.mkdirSync(path.dirname(dir), { recursive: true });
-        run('git', ['-c', 'advice.detachedHead=false', 'clone', '--quiet', '--depth', '1', '--branch', a.ref, UPSTREAM_GIT, dir]);
+        fs.mkdirSync(dir, { recursive: true });
+        if (/^[0-9a-f]{40}$/i.test(a.ref)) {
+            run('git', ['init', '--quiet', dir]);
+            run('git', ['-C', dir, 'remote', 'add', 'origin', UPSTREAM_GIT]);
+            run('git', ['-C', dir, 'fetch', '--quiet', '--depth', '1', 'origin', a.ref]);
+            run('git', ['-C', dir, '-c', 'advice.detachedHead=false', 'checkout', '--quiet', 'FETCH_HEAD']);
+        } else {
+            run('git', ['-c', 'advice.detachedHead=false', 'clone', '--quiet', '--depth', '1', '--branch', a.ref, UPSTREAM_GIT, dir]);
+        }
     }
     for (const f of ['webos/app/appinfo.json', 'webos/app/index.js', 'webos/service/services.json', 'webos/service/package.json',
         'webos/bridge/webosCompatBridge.js', 'release/index.html', 'tools/upstream/prepareHostedRelease.js']) {
@@ -494,7 +508,7 @@ function verifyIpk(ipk, a, tag, sid, mainFile) {
         for (const [from, to] of NG_ASSETS) need(d[A + to] && sha256(d[A + to]) === sha256(fs.readFileSync(path.join(BRAND_DIR, 'variants', a.icon, from))), to + ' (brand ' + a.icon + ')');
         need(ai && ai.icon === 'assets/icon.png' && ai.largeIcon === 'assets/largeIcon.png' && ai.splashBackground === 'assets/splash.png' && ai.iconColor === NG.iconColor[a.icon], 'appinfo brand fields');
     }
-    need(!fs.existsSync(path.join(a.repoDir || '', 'LICENSE')) || (d[A + 'LICENSE'] && /GNU GENERAL PUBLIC LICENSE/.test(d[A + 'LICENSE'].toString().slice(0, 200))), 'LICENSE (GPL text) in the app');
+    need(d[A + 'LICENSE'] && /GNU GENERAL PUBLIC LICENSE/.test(d[A + 'LICENSE'].toString().slice(0, 200)), 'LICENSE (GPL text) in the app');
     const names = Object.keys(d);
     return { errs, files: names.length, bytes: names.reduce((n, k) => n + d[k].length, 0) };
 }
@@ -543,9 +557,11 @@ function main() {
             : String(ai.appDescription || 'SmartTwitchTV') + ' + sttv-speed ' + ENGINE_VER + ' (pitch-preserving VOD speed)' });
     if (a.ng) brandApp(app, ai, a);
     writeJson(path.join(app, 'appinfo.json'), ai);
-    // GPL-3.0 sections 4 + 6: every copy of the app carries the license text (a file in the package, not UI)
-    const license = fs.existsSync(path.join(repo.dir, 'LICENSE')) ? 'LICENSE' : null;
-    if (license) fs.copyFileSync(path.join(repo.dir, 'LICENSE'), path.join(app, 'LICENSE'));
+    // GPL-3.0 sections 4 + 6: every copy of the app carries the license text (prefer this repository's LICENSE)
+    const kitLicense = path.join(KIT, 'LICENSE');
+    const upstreamLicense = path.join(repo.dir, 'LICENSE');
+    const licenseSrc = fs.existsSync(kitLicense) ? kitLicense : (fs.existsSync(upstreamLicense) ? upstreamLicense : null);
+    if (licenseSrc) fs.copyFileSync(licenseSrc, path.join(app, 'LICENSE'));
     const target = a.mode === 'local' ? 'release/index.html' : a.targetUrl;
     patchTarget(path.join(app, 'index.js'), target);
     let pages = null;
@@ -583,7 +599,7 @@ function main() {
             files: Object.fromEntries(NG_WEB.map(([f]) => [f, sha256(fs.readFileSync(path.join(BRAND_DIR, f)))])
                 .concat(NG_ASSETS.concat([NG_EMPTY]).map(([f]) => ['variants/' + a.icon + '/' + f, sha256(fs.readFileSync(path.join(BRAND_DIR, 'variants', a.icon, f)))]))) } : null,
         injected: { tag, hook: HOOK, files: Object.fromEntries(ENGINE_FILES.map((f) => [f, sha256(fs.readFileSync(path.join(ENGINE_DIR, f)))]).concat([['sttv_media_fetch.js', sha256(fs.readFileSync(SVC_EXT))]])) },
-        pruned, license: license ? 'GPL-3.0-or-later (LICENSE in the app dir)' : null, pages: pages ? { dir: pages, publishAs: a.targetUrl } : null, ipk: null
+        pruned, license: licenseSrc ? 'GPL-3.0-only (LICENSE in the app dir)' : null, pages: pages ? { dir: pages, publishAs: a.targetUrl } : null, ipk: null
     };
     if (a.pkg) {
         const ares = findAres(a);

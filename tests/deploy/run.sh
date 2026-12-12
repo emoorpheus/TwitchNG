@@ -10,8 +10,8 @@ while [ $# -gt 0 ]; do case "$1" in -o) shift 2 ;; root@*) shift; break ;; *) br
 RW="s#\([^a-zA-Z0-9_]\)/media/developer#\1$FAKE/media/developer#g; s#^/media/developer#$FAKE/media/developer#"
 CMD=$(printf '%s' "$*" | sed "$RW")
 case "$CMD" in
-  "sh -s"*) sed "$RW" > "$FAKE/.script"; eval "set -- ${CMD#sh -s}"; sh "$FAKE/.script" "$@" ;;
-  *) sh -c "$CMD" ;;
+  "sh -s"*) sed "$RW" > "$FAKE/.script"; eval "set -- ${CMD#sh -s}"; sh "$FAKE/.script" "$@" | sed "s#$FAKE/media/developer#/media/developer#g" ;;
+  *) sh -c "$CMD" | sed "s#$FAKE/media/developer#/media/developer#g" ;;
 esac
 SSH
 cat > "$BIN/luna-send" <<'LUNA'
@@ -99,5 +99,22 @@ TV_HOST=192.0.2.10 sh "$K/deploy/rollback.sh" --list > "$T/envaddr_rollback.log"
 check "rollback.sh takes TV_HOST" "[ $rc = 0 ] && ! grep -q 'usage:' '$T/envaddr_rollback.log'"
 sh "$K/deploy/rollback.sh" '-oProxyCommand=sh -c id' --list > "$T/badaddr_rollback.log" 2>&1; rc=$?
 check "address looking like an ssh option is refused" "[ $rc = 1 ] && grep -q 'bad TV address' '$T/badaddr_rollback.log'"
+# regression: deploy/install.sh must not use eval and must reject malicious paths returned over SSH
+check "install.sh has no eval calls" "! grep -qE '(^|[[:space:];|&])eval([[:space:]]|$)' '$K/deploy/install.sh'"
+PWN="$T/pwned"
+rm -f "$PWN"
+cat > "$BIN/ssh" <<EOF
+#!/bin/sh
+cat <<'OUT'
+IDX=/media/developer/x'; touch $PWN; #
+JSDIR=/media/developer/apps/usr/palm/applications/com.tbsniller.smarttwitchwebostv/githubio/js
+JSREL=githubio/js
+SVC=/media/developer/apps/usr/palm/services/com.tbsniller.smarttwitchwebostv.hls
+MAIN=hls_service.js
+OUT
+EOF
+chmod +x "$BIN/ssh"
+sh "$K/deploy/install.sh" 192.0.2.10 > "$T/evilpath_install.log" 2>&1; rc=$?
+check "malicious path from SSH is rejected without execution" "[ $rc = 2 ] && [ ! -e '$PWN' ] && grep -q 'invalid detected path' '$T/evilpath_install.log'"
 echo "failures: $fails"
 [ "$fails" -eq 0 ]

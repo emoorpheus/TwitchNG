@@ -6,8 +6,8 @@
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 
 const HOST = process.env.TV_HOST;
 const PORT = '9998';
@@ -80,14 +80,14 @@ async function connect() {
 
   const capture = async (name) => {
     console.log(`[${new Date().toISOString()}] Capturing: ${name}...`);
-    // Full HD 1920x1080 screenshot
-    const r = await send('Page.captureScreenshot', { format: 'png' });
-    const rawPng = Buffer.from(r.result.data, 'base64');
-    const tmpPng = path.join('/tmp', `tv-${LANG}-${name}.png`);
+    // Full HD 1920x1080 JPEG directly from CDP (cross-platform, no sips/macOS dependency)
+    const r = await send('Page.captureScreenshot', { format: 'jpeg', quality: 92 });
+    if (!r.result || !r.result.data) throw new Error(`No screenshot data returned for ${name}`);
     const outJpg = path.join(OUT_DIR, `${name}.jpg`);
-    fs.writeFileSync(tmpPng, rawPng);
-    // Convert to JPEG with quality 92 via macOS sips
-    execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '92', tmpPng, '--out', outJpg], { stdio: 'pipe' });
+    const tmpJpg = path.join(os.tmpdir(), `tv-${LANG}-${name}-${process.pid}.jpg`);
+    fs.writeFileSync(tmpJpg, Buffer.from(r.result.data, 'base64'));
+    fs.copyFileSync(tmpJpg, outJpg);
+    fs.rmSync(tmpJpg, { force: true });
     const sz = fs.statSync(outJpg).size;
     console.log(`[${new Date().toISOString()}] Saved ${outJpg} (${Math.round(sz / 1024)} KB)`);
   };

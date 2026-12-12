@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/emoorpheus/TwitchNG/releases/latest"><img src="https://img.shields.io/badge/релиз-v1.1.0-9146FF.svg?style=flat-square" alt="Последний релиз" /></a>
+  <a href="https://github.com/emoorpheus/TwitchNG/releases/latest"><img src="https://img.shields.io/badge/релиз-v1.1.1-9146FF.svg?style=flat-square" alt="Последний релиз" /></a>
   <img src="https://img.shields.io/badge/webOS-3.0%2B%20%7C%2022%2B%20%7C%2024%2B%20%7C%2025%2B-brightgreen.svg?style=flat-square" alt="Поддерживаемые webOS" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/лицензия-GPL--3.0-blue.svg?style=flat-square" alt="Лицензия" /></a>
   <img src="https://img.shields.io/badge/язык-Русский%20%7C%20English-orange.svg?style=flat-square" alt="Языки" />
@@ -58,7 +58,7 @@ Twitch NG объединяет возможности десктопного п�
 
 ## 📸 Скриншоты интерфейса
 
-Скриншоты демонстрируют интерфейс официального релиза Twitch NG 1.1.0, сделанный напрямую на экране телевизора LG OLED в разрешении 1080p. Все карточки, каналы и превью отражают реальную трансляцию данных Twitch.
+Скриншоты демонстрируют интерфейс официального релиза Twitch NG 1.1.1, сделанный напрямую на экране телевизора LG OLED в разрешении 1080p. Все карточки, каналы и превью отражают реальную трансляцию данных Twitch.
 
 <table align="center" width="100%">
   <tr>
@@ -129,7 +129,7 @@ Twitch NG объединяет возможности десктопного п�
 
 | Файл пакета | Поддерживаемая webOS | Архитектура | Размер |
 |---|---|---|---|
-| **`com.twitchng.tv_1.1.0_all.ipk`** | **webOS 3.0+ \| 22+ \| 24+ \| 25+** | Универсальный (любые смарт-ТВ LG) | **~1.2 МБ** *(Автономный клиент)* |
+| **`com.twitchng.tv_1.1.1_all.ipk`** | **webOS 3.0+ \| 22+ \| 24+ \| 25+** | Универсальный (любые смарт-ТВ LG) | **~1.2 МБ** *(Автономный клиент)* |
 
 ---
 
@@ -138,19 +138,19 @@ Twitch NG объединяет возможности десктопного п�
 Телевизор должен быть переведён в **Режим разработчика (Developer Mode)** или иметь **Root** (например, через [webosbrew.org](https://webosbrew.org)).
 
 ### Способ 1: webOS Dev Manager (рекомендуется)
-1. Скачайте файл `com.twitchng.tv_1.1.0_all.ipk` со страницы [Releases](https://github.com/emoorpheus/TwitchNG/releases).
+1. Скачайте файл `com.twitchng.tv_1.1.1_all.ipk` со страницы [Releases](https://github.com/emoorpheus/TwitchNG/releases).
 2. Запустите [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) на компьютере.
 3. Нажмите кнопку **Install...**, выберите файл `.ipk` и дождитесь уведомления об успешной установке.
 
 ### Способ 2: Через консоль webOS CLI (ares-cli)
 ```bash
-ares-install -d tv com.twitchng.tv_1.1.0_all.ipk
+ares-install -d tv com.twitchng.tv_1.1.1_all.ipk
 ares-launch -d tv com.twitchng.tv
 ```
 
 ### Способ 3: Для ТВ с Root-доступом по SSH
 ```bash
-scp com.twitchng.tv_1.1.0_all.ipk root@$TV_HOST:/tmp/com.twitchng.tv.ipk
+scp com.twitchng.tv_1.1.1_all.ipk root@$TV_HOST:/tmp/com.twitchng.tv.ipk
 ssh root@$TV_HOST 'luna-send -n 1 luna://com.webos.appInstallService/dev/install "{\"id\":\"com.twitchng.tv\",\"ipkUrl\":\"/tmp/com.twitchng.tv.ipk\",\"subscribe\":false}"'
 ```
 
@@ -187,22 +187,22 @@ Twitch Next-Gen полностью переведён на **русский** и
 
 ## 🛠️ Сборка из исходного кода
 
-**Требования:** Node.js 22+, npm.
+**Требования:** Node.js 18+ (`engines` в `package.json`; CI работает на Node 22), npm и `ares-package` из webOS CLI (`npm i -g @webos-tools/cli`) для сборки `.ipk` (без него сборка останавливается после подготовки файлов; флаг `--no-package` пропускает упаковку).
 
 ```bash
 # Клонирование репозитория
 git clone https://github.com/emoorpheus/TwitchNG.git
 cd TwitchNG
 
-# Запуск тестов качества и проверки гигиены репозитория
-node tests/hygiene.mjs
+# Полный набор тестов (гигиена, сервис, прокси, движок, деплой)
+npm test
 
-# Сборка универсального пакета в dist/
-node build/build-app.mjs
+# Сборка пакета Twitch NG в dist/ (то же, что `node build/build-app.mjs --brand twitchng --source-url …`)
+npm run build
 ```
 
 Собранный установочный файл появится в каталоге `dist/`:
-- `dist/com.twitchng.tv_1.1.0_all.ipk`
+- `dist/com.twitchng.tv_1.1.1_all.ipk`
 
 ---
 
@@ -210,6 +210,7 @@ node build/build-app.mjs
 
 - **Изолированная сессия**: приложение хранит ключи авторизации и локальные параметры отдельно от оригинального клиента Twitch. Вход выполняется по QR-коду или короткому коду с телефона/ПК.
 - **Собственный идентификатор**: зарегистрировано как `com.twitchng.tv` — никогда не конфликтует со стандартным приложением и не блокируется магазином LG.
+- **Необязательный CORS-прокси**: нужен, только если проба показывает `audioFetch: network_or_cors`, а патч сервиса приложения не используется; см. [proxy/README.md](proxy/README.md).
 - **Безопасность и приватность**: Twitch NG обращается исключительно к официальным публичным серверам Twitch (GraphQL, Usher, HLS). Никакой телеметрии, слежки или сторонних запросов.
 
 ---
@@ -220,3 +221,4 @@ node build/build-app.mjs
 - Форк и развитие проекта [SmartTwitchTV](https://github.com/fgl27/SmartTwitchTV) от fgl27, с доработками TBSniller.
 - Проектирование, новый визуальный стиль Next-Gen, звуковой движок STTV Speed 1.3.9 и адаптация под webOS 24/25 созданы в совместной разработке **emoorpheus** с нейросетевыми моделями **Anthropic Claude 3.7 / Opus 5.5**, **Google Gemini 3.8 Flash** и **Luna 6**.
 - *Примечание:* «Twitch» является зарегистрированным товарным знаком Twitch Interactive, Inc. Данный проект является независимой разработкой с открытым исходным кодом и не связан с Twitch Interactive, Inc. или LG Electronics.
+- *Личное использование и распространение:* Сборка по умолчанию (`Twitch NG`, id `com.twitchng.tv`, значок `L3`) использует стиль и название, напоминающие Twitch, и предназначена для личного/домашнего использования на своём ТВ. Для публичного распространения собирайте с нейтральным оформлением: `--icon B` или `--icon C`, а также собственными `--title` и `--id`.

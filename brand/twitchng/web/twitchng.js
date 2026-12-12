@@ -1,6 +1,6 @@
 /*
- * twitchng.js 1.0.0 - Twitch NG app layer, ES5. NG = Next-Gen.
- * Version line: 1.0.0 stable release.
+ * twitchng.js 1.1.1 - Twitch NG app layer, ES5. NG = Next-Gen.
+ * Version line: 1.1.1 stable release.
  * pre-release 02: About shows the webOS version + firmware from the system (luna systemproperty getSystemInfo; on webOS 25
  *   PalmSystem.deviceInfo.platformVersion is the firmware number, TV report: "webOS 33.30.97"); honest clip wording
  *   (clips are MP4: speed only where the TV itself applies it); What's new for pre-release 02.
@@ -27,7 +27,7 @@
  */
 (function (w) {
     'use strict';
-    var VERSION = '1.1.0', PRE = false, PRE_N = '', YEAR = '2026', doc = w.document, root = doc && doc.documentElement;
+    var VERSION = '1.1.1', PRE = false, PRE_N = '', YEAR = '2026', doc = w.document, root = doc && doc.documentElement;
     if (!root || w.TwitchNG) return;
     function lsGet(k) { try { return w.localStorage.getItem(k); } catch (e) { return null; } }
     function lsSet(k, v) { try { if (v === null) w.localStorage.removeItem(k); else w.localStorage.setItem(k, v); } catch (e) {} }
@@ -116,6 +116,10 @@
             newsTitle: 'Что нового',
             aboutLabel: 'О приложении',
             news: [
+                'Тосты движка скорости теперь следуют выбранному языку интерфейса приложения (app_lang_string), а не только языку ТВ.',
+                'Ускорен слой Next-Gen UI: MutationObserver больше не запускает повторный проход по карточкам после собственных правок.',
+                'Усилена безопасность: в установщике deploy/install.sh убран eval и добавлена строгая проверка путей; тесты сервиса проверяют также резервный парсер url.parse().',
+                'Детерминированная сборка (закреплён коммит исходного проекта), корректные метаданные лицензии GPL-3.0-only, единый источник версии 1.1.1 и расширенный CI.',
                 'Оптимизация OSD плеера и диалогов: убрана тяжёлая анимация box-shadow на кнопках управления — переключение фокуса во время воспроизведения VOD стало плавнее.',
                 'Автоматический возврат качества после понижения (движок 1.3.9): при восстановлении скорости сети качество плавно повышается обратно с уведомлением.',
                 'Плавный возврат на 1× без стоп-кадра: устранён фриз при выходе из ускорения VOD.',
@@ -151,6 +155,10 @@
             newsTitle: 'What\'s new',
             aboutLabel: '',
             news: [
+                'Dynamic toast language: speed engine notifications now follow the in-app language setting (app_lang_string) instead of only the TV locale.',
+                'Faster Next-Gen UI observer pass: MutationObserver no longer triggers a redundant second pass on its own DOM edits.',
+                'Security hardening: removed eval from deploy/install.sh with strict path validation and escaping; service tests now cover both WHATWG URL and legacy url.parse().',
+                'Deterministic builds (pinned upstream commit), aligned GPL-3.0-only license metadata, single source of truth for version 1.1.1, and expanded CI checks.',
                 'Player OSD & dialogs optimization: removed heavy box-shadow transitions on control buttons for smoother focus navigation during VOD playback.',
                 'Automatic quality step-up (engine 1.3.9): automatically restores stream quality once network bandwidth recovers, with an on-screen toast.',
                 'Smooth return to 1× without freeze frames when leaving VOD speed-up.',

@@ -1,7 +1,7 @@
 #!/bin/sh
 # run-all.sh - sandbox test gate (no TV needed): every suite of the kit against its sources and a BUILT Twitch NG IPK.
 #   node build/build-app.mjs --repo <SmartTwitchWebOSTV checkout> --brand twitchng --out <dir>     (build first)
-#   sh tests/run-all.sh <dir>/com.twitchng.tv_1.0.0_all.ipk [logDir]
+#   sh tests/run-all.sh <dir>/com.twitchng.tv_<version>_all.ipk [logDir]
 # Needs: node >= 18 + playwright (Chromium; CHROMIUM=<path> to override), ar, tar, the test media (tests/testdata/ or
 # STTV_TESTDATA, see tests/_paths.mjs). Prints one line per suite; exit 1 if any suite fails (exit code or a FAIL line).
 set -u
@@ -20,6 +20,8 @@ run hygiene    node tests/hygiene.mjs
 run unit       node tests/unit.mjs
 run restore    node tests/app/restore-unit.mjs
 run stepup     node tests/app/stepup-unit.mjs
+run toast-lang node tests/app/toast-lang-unit.mjs
+run ng-ui      node tests/app/ng-ui-unit.mjs
 run service    node tests/service/run.mjs
 run proxy      node tests/proxy/run.mjs
 run v2bhook    node tests/v2bhook/run.mjs

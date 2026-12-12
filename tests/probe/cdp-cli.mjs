@@ -13,7 +13,7 @@ const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'),
 const KSRC = (f) => fs.readFileSync(new URL('../../' + f, import.meta.url), 'utf8');
 const ngSrc = KSRC('brand/twitchng/web/twitchng.js');
 const isPre = /\bPRE\s*=\s*true\b/.test(ngSrc);
-const KV = { engine: /\bVERSION = '([\d.]+)'/.exec(KSRC('sttv-speed/sttv-speed.js'))[1], isPre, pre: isPre ? (/\bPRE_N = '(\d*)'/.exec(ngSrc) || [])[1] || '' : 'none' };
+const KV = { engine: /\bVERSION = '([\d.]+)'/.exec(KSRC('sttv-speed/sttv-speed.js'))[1], ng: /\bVERSION = '([\d.]+)'/.exec(ngSrc)[1], isPre, pre: isPre ? (/\bPRE_N = '(\d*)'/.exec(ngSrc) || [])[1] || '' : 'none' };
 const IPK = path.resolve(process.argv[2] || ''), W = path.resolve(process.argv[3] || path.join(os.tmpdir(), 'sttv-cdp-cli'));
 if (!fs.existsSync(IPK)) { console.error('usage: node tests/probe/cdp-cli.mjs <twitchng.ipk> [workDir]'); process.exit(2); }
 fs.rmSync(W, { recursive: true, force: true }); fs.mkdirSync(path.join(W, 'ar'), { recursive: true }); fs.mkdirSync(path.join(W, 'root'));
@@ -43,7 +43,7 @@ let r = run('list');
 ok(r.code === 0 && (/com\.twitchng\.tv|Twitch NG/.test(r.out)), 'list: the app target is visible');
 r = run('check');
 const preOk = KV.isPre ? r.out.includes('PASS TwitchNG pre-release ' + KV.pre) : !r.out.includes('PASS TwitchNG pre-release');
-ok(r.code === 0 && r.out.includes('PASS engine ' + KV.engine) && /PASS app id com\.twitchng\.tv/.test(r.out) && /PASS BASE inside/.test(r.out) && /PASS TwitchNG 1\.0\.0 variant L3/.test(r.out) && preOk && /CHECK OK/.test(r.out), 'check: engine ' + KV.engine + ', app id, BASE, pre-release ' + KV.pre + ', TwitchNG 1.0.0 L3 -> exit 0', r.out.split('\n').filter((l) => /PASS|FAIL|CHECK/.test(l)));
+ok(r.code === 0 && r.out.includes('PASS engine ' + KV.engine) && /PASS app id com\.twitchng\.tv/.test(r.out) && /PASS BASE inside/.test(r.out) && r.out.includes('PASS TwitchNG ' + KV.ng + ' variant L3') && preOk && /CHECK OK/.test(r.out), 'check: engine ' + KV.engine + ', app id, BASE, pre-release ' + KV.pre + ', TwitchNG ' + KV.ng + ' L3 -> exit 0', r.out.split('\n').filter((l) => /PASS|FAIL|CHECK/.test(l)));
 r = run('check', '--pre', '01');
 ok(r.code === 4 && /FAIL TwitchNG pre-release 01/.test(r.out), 'check: pre-release 01 expected on a ' + (KV.isPre ? KV.pre : 'release') + ' build -> FAIL + exit 4', { code: r.code });
 r = run('check', '--variant', 'A', '--engine', '1.3.3');
