@@ -57,7 +57,9 @@ html.ng-ui .topbar { background: transparent !important; }
 html.ng-ui #side_panel_fix > div, html.ng-ui #side_panel_fix [style*="background-color"] { background: transparent !important; }
 
 /* ---------------------------------------------------------------- header: big left title (like the splash wordmark), quiet clock */
-html.ng-ui #scene1 .top_lable { text-align: left !important; width: auto !important; left: 1.2vh; top: 2.6vh !important; white-space: nowrap; font-family: var(--ng-font) !important;
+html.ng-ui #scene1 .top_lable { text-align: left !important; width: auto !important; max-width: calc(100vw - 56vh) !important; left: 1.2vh; top: 2.6vh !important;
+    white-space: nowrap; overflow: hidden !important; text-overflow: ellipsis !important; font-family: var(--ng-font) !important;
+    z-index: 2;
     font-weight: 900; font-size: 4.26vh !important; line-height: 1 !important; color: var(--ng-text) !important; letter-spacing: -.01em !important; }
 html.ng-ui #scene1 .top_lable > div { margin-left: .5vh; font-weight: 600; font-size: 2.6vh !important; color: var(--ng-mute); letter-spacing: 0; }
 /* header band: masks the rows scrolled up under the header (upstream: a black top bar) - the #scene1 night + haze, aligned to
@@ -142,11 +144,15 @@ html.ng-ui #side_panel_movel[style*="translateX(5%)"] ~ #side_panel_fix .side_pa
 html.ng-ui #side_panel_movel.ng-side-open ~ #side_panel_fix .ng-row-focus,
 html.ng-ui #side_panel_movel[style*="translateX(5%)"] ~ #side_panel_fix .ng-row-focus { color: #fff !important; }
 
-/* ---------------------------------------------------------------- side menu (open): black panel + scrim, the focused row = a purple pill */
-html.ng-ui #side_panel_movel { background: transparent !important; }
+/* ---------------------------------------------------------------- side menu (open): black panel + lightweight composited scrim */
+html.ng-ui #side_panel_new_holder.ng-side-open::before {
+    content: ''; position: fixed; inset: 0; background: rgba(0, 0, 0, .66); pointer-events: none; z-index: 0;
+}
+html.ng-ui #side_panel_movel { background: transparent !important; z-index: 2 !important; }
+html.ng-ui #side_panel_fix { z-index: 3 !important; }
 html.ng-ui #side_panel_movel.ng-side-open,
 html.ng-ui #side_panel_movel[style*="translateX(5%)"] { background: var(--ng-bg) !important;
-    box-shadow: 0 0 0 200vw rgba(0, 0, 0, .62), 1px 0 0 var(--ng-line) !important; }
+    box-shadow: 1px 0 0 var(--ng-line) !important; }
 html.ng-ui #side_panel_movel .side_panel_new_icons_text_holder, html.ng-ui #side_panel_movel .side_panel_new_text_options { border: 0 !important; border-image: none !important;
     background: none !important; text-shadow: none !important; }
 html.ng-ui #side_panel_movel .side_panel_new_icons_text_holder { display: flex; align-items: center; margin-left: 1vh; margin-right: 2.4vh; padding-left: 7.4vh !important;
@@ -162,14 +168,15 @@ html.ng-ui #side_panel_movel .ng-row-active:not(.side_panel_new_icons_text) { co
 html.ng-ui #side_panel_fix .side_panel_new_icons_text, html.ng-ui #side_panel_fix .side_panel_new_icons_text_botton { color: #fff !important; }
 html.ng-ui #side_panel_fix .side_panel_new_icons_text i, html.ng-ui #side_panel_fix .side_panel_new_icons_text_botton i { background: none !important; box-shadow: none !important; }
 /* top hint ("< live channels") */
-html.ng-ui #side_panel_top_text { left: 2.2vh !important; padding-top: 2.4vh !important; font-family: var(--ng-font) !important; font-weight: 600; font-size: 1.85vh !important;
-    color: var(--ng-dim) !important; }
+html.ng-ui #side_panel_top_text { left: 2.2vh !important; padding-top: 1.6vh !important; font-family: var(--ng-font) !important; font-weight: 600; font-size: 1.75vh !important;
+    color: var(--ng-dim) !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24vh; }
 html.ng-ui #side_panel_top_text i { color: var(--ng-dim) !important; margin-right: .4vh; }
-/* bottom group: small rows with icons */
-html.ng-ui .side_panel_movel_bottom_holder { padding-top: .4vh !important; padding-left: 1vh !important; text-shadow: none !important; }
-html.ng-ui .side_panel_movel_bottom_text { height: auto !important; margin-bottom: .35vh; }
-html.ng-ui .side_panel_new_text_options { display: inline-flex !important; align-items: center; padding: .6vh 1.8vh .6vh 1.3vh !important; border-radius: 1.1vh;
-    font-family: var(--ng-font) !important; font-weight: 600; font-size: 2.3vh !important; line-height: 1.2; color: var(--ng-mute) !important; }
+/* bottom group: divider + full-width rows with icons */
+html.ng-ui .side_panel_movel_bottom_holder { padding: 1.2vh 1.6vh 0 1vh !important; border-top: 1px solid var(--ng-line); margin-top: .8vh; text-shadow: none !important; }
+html.ng-ui .side_panel_movel_bottom_text { height: auto !important; margin-bottom: .4vh; }
+html.ng-ui .side_panel_new_text_options { display: flex !important; align-items: center; width: 100%; box-sizing: border-box;
+    padding: .7vh 1.8vh .7vh 1.4vh !important; border-radius: 1.1vh;
+    font-family: var(--ng-font) !important; font-weight: 600; font-size: 2.2vh !important; line-height: 1.2; color: var(--ng-mute) !important; }
 html.ng-ui .side_panel_new_text_options::before { font-size: 2.5vh; margin-right: 1.3vh; }
 html.ng-ui #side_panel_movel .side_panel_new_text_options.side_panel_new_icons_text_botton,
 html.ng-ui #side_panel_movel .side_panel_new_text_options.side_panel_new_icons_text { color: #fff !important; }
@@ -372,24 +379,57 @@ html.ng-ui .controls_button_title { width: auto !important; height: auto !import
     display: inline-block !important; max-width: 80vw !important; white-space: nowrap !important;
     overflow: hidden !important; text-overflow: ellipsis !important; }
 
-/* dialogs (speed, quality, multi, exit) */
+/* dialogs (speed, quality, multi, exit, about, period) - true black OLED panels */
+html.ng-ui #main_dialog_exit, html.ng-ui #dialog_about, html.ng-ui #update_dialog {
+    background: #000 !important; border: 0 !important; border-radius: 0 !important;
+    box-shadow: none !important; font-family: var(--ng-font) !important; }
 html.ng-ui .dialog_exit, html.ng-ui .dialog_period, html.ng-ui .dialog_multi, html.ng-ui .about_dialogs {
     background: #000 !important; border-radius: var(--ng-r) !important; border: 1px solid var(--ng-line) !important;
-    box-shadow: 0 2vh 6vh rgba(0, 0, 0, .85) !important; font-family: var(--ng-font) !important; }
-html.ng-ui .exit_text { font-family: var(--ng-font) !important; font-weight: 600 !important; font-size: 2.4vh !important;
-    color: var(--ng-text) !important; text-shadow: none !important; }
+    border-image: none !important; box-shadow: none !important; font-family: var(--ng-font) !important; }
+html.ng-ui .dialog_exit { padding: 3vh 3vw !important; }
+html.ng-ui .dialog_exit > div:last-child, html.ng-ui #main_dialog_exit .button_dialog_holder {
+    display: flex !important; align-items: center; justify-content: center; gap: 1.6vw !important; margin-top: 2.4vh !important; }
+html.ng-ui .exit_text { font-family: var(--ng-font) !important; font-weight: 600 !important; font-size: 2.5vh !important;
+    color: var(--ng-text) !important; text-shadow: none !important; line-height: 1.35 !important; }
 html.ng-ui .button_dialog { border-radius: 1.2vh !important; background: rgba(255, 255, 255, .08) !important; border: 0 !important;
     box-shadow: inset 0 0 0 1px var(--ng-line) !important; color: var(--ng-text-2) !important; font-family: var(--ng-font) !important;
-    font-weight: 600 !important; font-size: 2.2vh !important; padding: 1vh 2.4vh !important; transition: color .15s ease-out !important; }
+    font-weight: 600 !important; font-size: 2.2vh !important; padding: 1.1vh 2.8vh !important; margin: 0 !important;
+    transition: transform .14s ease-out !important; }
 html.ng-ui .button_dialog.button_dialog_focused, html.ng-ui .button_dialog_focused {
     background: linear-gradient(90deg, #9146ff, #7a2ff0) !important; color: #fff !important;
-    box-shadow: 0 0 0 .37vh var(--ng-accent-2), 0 .8vh 3vh rgba(145, 70, 255, .45) !important; }
+    transform: scale(1.04) !important;
+    box-shadow: 0 0 0 .32vh var(--ng-accent-2) !important; }
+
+/* Unified OLED Settings (#settings_holder + sub-dialogs) */
+html.ng-ui #settings_holder { background: var(--ng-bg) !important; font-family: var(--ng-font) !important; }
+html.ng-ui #settings_holder .settings_div:not(.settings_div_focus), html.ng-ui .settings_div:not(.settings_div_focus) {
+    border: 0 !important; border-image: none !important; border-radius: 1.1vh !important;
+    padding: 1.15vh 1.6vw !important; margin: .4vh 1vw !important;
+    background: transparent !important; font-family: var(--ng-font) !important;
+    transition: transform .12s ease-out !important; }
+html.ng-ui #settings_holder .settings_div_focus, html.ng-ui .settings_div_focus, html.ng-ui .about_dialogs .settings_div_focus {
+    background: linear-gradient(90deg, rgba(145, 70, 255, .28), rgba(145, 70, 255, .06)) !important;
+    border-image: none !important;
+    border-left: .45vh solid var(--ng-accent-2) !important;
+    border-radius: 1.1vh !important;
+    padding: 1.15vh 1.6vw !important; margin: .4vh 1vw !important; }
+html.ng-ui .settings_value_focus, html.ng-ui .about_dialogs .settings_value_focus {
+    color: var(--ng-accent-2) !important; font-weight: 700 !important; }
+html.ng-ui .ng-setting-sub { color: var(--ng-mute) !important; font-weight: 400 !important; font-size: .88em !important; }
+
+/* Search & Sign-in input polish */
+html.ng-ui #search_scroll input, html.ng-ui #add_user_scroll input {
+    background: rgba(255, 255, 255, .06) !important; border: 1px solid rgba(255, 255, 255, .16) !important;
+    border-radius: 1.2vh !important; color: #fff !important; font-family: var(--ng-font) !important;
+    padding: 1.2vh 1.6vw !important; }
+html.ng-ui #search_scroll input:focus, html.ng-ui #add_user_scroll input:focus {
+    border-color: var(--ng-accent-2) !important; outline: none !important; }
+html.ng-ui #dialog_controls { background: #000 !important; border: 1px solid var(--ng-line) !important;
+    border-radius: var(--ng-r) !important; font-family: var(--ng-font) !important; }
 
 /* quality / codecs dialog & in-player settings */
-html.ng-ui #dialog_codecs, html.ng-ui #dialog_settings { background: rgba(0, 0, 0, .85) !important; }
+html.ng-ui #dialog_codecs, html.ng-ui #dialog_settings { background: rgba(0, 0, 0, .88) !important; }
 html.ng-ui .about_text { font-family: var(--ng-font) !important; color: var(--ng-text) !important; }
-html.ng-ui .about_dialogs .settings_div_focus { background: linear-gradient(90deg, rgba(145, 70, 255, .25), transparent) !important; border-left: .4vh solid var(--ng-accent-2) !important; }
-html.ng-ui .about_dialogs .settings_value_focus { color: var(--ng-accent-2) !important; font-weight: 700 !important; }
 
 /* end of stream dialog */
 html.ng-ui #dialog_end_stream { background: rgba(0, 0, 0, .88) !important; font-family: var(--ng-font) !important; }

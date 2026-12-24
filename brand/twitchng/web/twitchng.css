@@ -60,29 +60,29 @@ html:not(.ng-classic) .about_dialogs,
 html:not(.ng-classic) .dialog_exit,
 html:not(.ng-classic) .dialog_period { background-color: #000 !important; }
 html:not(.ng-classic) .about_dialogs { border-color: rgba(145, 70, 255, .45) !important; }
-html:not(.ng-classic) .dialog_exit,
-html:not(.ng-classic) .dialog_period { border-image: linear-gradient(to right, #000 15%, #9146FF, #000 85%) 1 !important; }
+html:not(.ng-classic):not(.ng-ui) .dialog_exit,
+html:not(.ng-classic):not(.ng-ui) .dialog_period { border-image: linear-gradient(to right, #000 15%, #9146FF, #000 85%) 1 !important; }
 html:not(.ng-classic) .about_text,
 html:not(.ng-classic) .exit_text,
 html:not(.ng-classic) .controls_text { text-shadow: none !important; }
 
 /* focus: no grey fills - the app's own thin top/bottom lines, in purple */
 /* (+ a faint purple glow in the middle of the focused row: visible from the sofa, still ~black) */
-html:not(.ng-classic) .settings_div_focus,
-html:not(.ng-classic) .settings_value_focus { background: linear-gradient(to right, rgba(145, 70, 255, 0) 5%, rgba(145, 70, 255, .13), rgba(145, 70, 255, 0) 95%) !important;
+html:not(.ng-classic):not(.ng-ui) .settings_div_focus,
+html:not(.ng-classic):not(.ng-ui) .settings_value_focus { background: linear-gradient(to right, rgba(145, 70, 255, 0) 5%, rgba(145, 70, 255, .13), rgba(145, 70, 255, 0) 95%) !important;
     border-image: linear-gradient(to right, #000 8%, #9146FF, #000 92%) 1 !important; }
-html:not(.ng-classic) .side_panel_new_icons_text,
-html:not(.ng-classic) .side_panel_new_icons_text_botton,
-html:not(.ng-classic) .side_panel_new_icons_start,
-html:not(.ng-classic) .side_panel_div_focused { background: linear-gradient(to right, rgba(145, 70, 255, 0) 5%, rgba(145, 70, 255, .13), rgba(145, 70, 255, 0) 95%) !important;
+html:not(.ng-classic):not(.ng-ui) .side_panel_new_icons_text,
+html:not(.ng-classic):not(.ng-ui) .side_panel_new_icons_text_botton,
+html:not(.ng-classic):not(.ng-ui) .side_panel_new_icons_start,
+html:not(.ng-classic):not(.ng-ui) .side_panel_div_focused { background: linear-gradient(to right, rgba(145, 70, 255, 0) 5%, rgba(145, 70, 255, .13), rgba(145, 70, 255, 0) 95%) !important;
     border-image: linear-gradient(to right, #000 4%, #9146FF, #000 96%) 1 !important; }
 html:not(.ng-classic) .side_panel_new_icons_start i,
 html:not(.ng-classic) .side_panel_new_icons_text i,
 html:not(.ng-classic) .side_panel_new_icons_text_botton i { color: #9146FF !important; }
-html:not(.ng-classic) .button_dialog_focused,
-html:not(.ng-classic) .button_dialog:hover,
-html:not(.ng-classic) .button_search_focused,
-html:not(.ng-classic) .button_search:hover { background-color: rgba(145, 70, 255, .22) !important;
+html:not(.ng-classic):not(.ng-ui) .button_dialog_focused,
+html:not(.ng-classic):not(.ng-ui) .button_dialog:hover,
+html:not(.ng-classic):not(.ng-ui) .button_search_focused,
+html:not(.ng-classic):not(.ng-ui) .button_search:hover { background-color: rgba(145, 70, 255, .22) !important;
     border-image: linear-gradient(to right, #000 6%, #9146FF, #000 94%) 1 !important; }
 html:not(.ng-classic) .dialog_end_icons_focus { background-color: rgba(145, 70, 255, .3) !important; border-color: #9146FF !important; }
 html:not(.ng-classic) .stream_switch_focused { background-color: transparent !important; border-color: #9146FF !important; }

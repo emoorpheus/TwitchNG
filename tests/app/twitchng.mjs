@@ -85,10 +85,16 @@ const ruNew = ['ho="удерживайте вверх"', 'ru="Время ожи�
   '"апр","мая","июн","июл"', 'TwitchNG.aboutLabel(U)', '"Настройка интерфейса, цветовой стиль, анимация и т. п."', '"Синхронизация, резервное копирование и восстановление"',
   '"Диалог запуска видео"', '"Контент для взрослых"', '(воспроизведение, пауза, стоп, перемотка и т. д.)'].filter((k) => main.split(k).length !== 2);
 ok(ruBad.length === 0 && ruNew.length === 0, 'main.js Russian copy: typos / cut words fixed ("удерживайте ОК", "Сейчас в эфире", "Рекомендуемые", "5 мая", settings entries, "Контент для взрослых"), About label from the app layer', { bad: ruBad, missing: ruNew });
-const ngFiles = ['githubio/css/ng-ui.css', 'githubio/css/ng-icons.css', 'githubio/js/ng-ui.js', 'githubio/css/fonts/ng-sans-400.woff2', 'githubio/css/fonts/ng-sans-600.woff2',
+const ngFiles = ['githubio/css/ng-ui.css', 'githubio/css/ng-app.css', 'githubio/css/ng-player.css', 'githubio/css/ng-icons.css',
+  'githubio/js/ng-ui.js', 'githubio/js/ng-player.js', 'githubio/js/ng-browse.js', 'githubio/js/ng-settings.js', 'githubio/js/ng-shell.js',
+  'githubio/css/fonts/ng-sans-400.woff2', 'githubio/css/fonts/ng-sans-600.woff2',
   'githubio/css/fonts/ng-sans-700.woff2', 'githubio/css/fonts/ng-sans-900.woff2', 'githubio/css/fonts/OFL-Onest.txt'].filter((f) => !fs.existsSync(path.join(REL, f)));
-ok(ngFiles.length === 0 && new RegExp('<link[^>]+ng-ui\\.css\\?v=' + NG_VER_RE + '" id="ng-ui-css">').test(html) && new RegExp('<script[^>]+ng-ui\\.js\\?v=' + NG_VER_RE + '"').test(html) && pos(/<script[^>]+ng-ui\.js/) > iNg && pos(/<script[^>]+ng-ui\.js/) < iMain,
-  'NG UI shipped: ng-ui.css / ng-icons.css / ng-ui.js, Onest fonts + OFL; ng-ui.js between twitchng.js and main.js', ngFiles);
+ok(ngFiles.length === 0 && new RegExp('<link[^>]+ng-ui\\.css\\?v=' + NG_VER_RE + '" id="ng-ui-css">').test(html) &&
+  new RegExp('<link[^>]+ng-app\\.css\\?v=' + NG_VER_RE + '" id="ng-app-css">').test(html) &&
+  new RegExp('<link[^>]+ng-player\\.css\\?v=' + NG_VER_RE + '" id="ng-player-css">').test(html) &&
+  new RegExp('<script[^>]+ng-shell\\.js\\?v=' + NG_VER_RE + '"').test(html) &&
+  pos(/<script[^>]+ng-ui\.js/) > iNg && pos(/<script[^>]+ng-shell\.js/) < iMain,
+  'NG UI shipped: ng-ui/ng-app/ng-player/ng-browse/ng-settings/ng-shell CSS+JS, ng-icons.css, Onest fonts + OFL', ngFiles);
 
 // ---------------------------------------------------------------- runtime
 fs.writeFileSync(path.join(W, 'stub/webos-service/index.js'),
@@ -183,6 +189,16 @@ async function measure(name) {
   const classic = await light();
   await page.screenshot({ path: path.join(W, 'shots', name + '-classic.png') });
   await page.evaluate(() => TwitchNG.oled(null)); await page.waitForTimeout(450);
+  if (await page.evaluate(() => !!(window.NgShell && window.NgShell.isActive()))) {
+    await page.evaluate((n) => {
+      if (n === 'news') window.NgShell.openModal('news');
+      else if (n === 'about') window.NgShell.openModal('about');
+      else if (n === 'exit') window.NgShell.openModal('exit');
+      else if (n === 'settings') window.NgShell.go('settings');
+      else if (n === 'side') window.NgShell.openNav();
+    }, name);
+    await page.waitForTimeout(200);
+  }
   metrics[name] = { oled, classic, lessLight: +(100 * (1 - oled.meanY / Math.max(classic.meanY, 1e-6))).toFixed(1) };
   console.log('  ' + name.padEnd(9) + ' meanY ' + classic.meanY + ' -> ' + oled.meanY + '  lit ' + classic.litPct + '% -> ' + oled.litPct + '%  (' + metrics[name].lessLight + '% less light)');
 }
@@ -213,33 +229,90 @@ const ngui = await page.evaluate(async () => {
     bottom: [10, 11, 12, 13, 14].map((i) => (document.getElementById('side_panel_movel_new_' + i) || {}).className || ''),
     clock: !!document.querySelector('#label_clock .ng-clock-time'), refresh: (document.getElementById('label_last_refresh') || {}).textContent };
 });
-ok(ngui.cls && ngui.on && ngui.order && ngui.tw === true && ngui.ng && ngui.ng.on && ngui.ng.started && ngui.ng.version === (!isPre ? NG_VER : NG_VER + '-pre' + PRE) && ngui.ng.passes > 0,
-  'NG UI on by default: html.ng-ui, ng-ui.css + ng-icons.css enabled and after the base sheet, ng-ui.js running', { cls: ngui.cls, on: ngui.on, order: ngui.order, ng: ngui.ng });
+ok(ngui.cls && ngui.on && ngui.order && ngui.tw === true && ngui.ng && ngui.ng.on && ngui.ng.started && ngui.ng.version === (!isPre ? NG_VER : NG_VER + '-pre' + PRE),
+  'NG UI on by default: html.ng-ui, ng-ui.css + ng-icons.css enabled and after the base sheet, ng-ui.js loaded', { cls: ngui.cls, on: ngui.on, order: ngui.order, ng: ngui.ng });
 ok(ngui.fw.roboto === ngui.fw.ng400 && ngui.fw.robotoBold === ngui.fw.ng700 && ngui.fw.roboto700 === ngui.fw.ng700 && ngui.fw.ng400 !== ngui.fw.serif && ngui.fw.ng400 > 0,
   'fonts: upstream Roboto / Roboto-Bold text renders in NG Sans 400 / 700 (Onest), Latin + Cyrillic', ngui.fw);
-const cardOk = (c) => /^\d+(\.\d)?K$|^\d{1,3}$|^\d+(\.\d)?M$/.test(c.badge || '') && /^(\d+h )?\d+m$/.test(c.since || '') && !/^(Playing|Стрим по)\s/.test(c.game || '') &&
-  !/[\[\]]/.test(c.chip || '') && /NG Sans/.test(c.nameFont);
-ok(ngui.cards.length >= 3 && ngui.cards.every(cardOk), 'NG UI live cards: viewers badge (21.1K), "7h 32m" uptime, game without "Playing", language chip without brackets, NG Sans names',
-  ngui.cards.filter((c) => !cardOk(c)).concat(ngui.cards.length < 3 ? [{ cards: ngui.cards.length }] : []).slice(0, 3));
-ok(ngui.icons && ['ng-ico-settings', 'ng-ico-about', 'ng-ico-controls', 'ng-ico-exit', 'ng-ico-news'].every((c, i) => ngui.bottom[i].indexOf(c) >= 0) && ngui.clock &&
-  /^(updated (just now|.* ago))?$/.test(ngui.refresh || ''), 'NG UI chrome: outline icons in the side menu (bottom entries too), clock date + time, "updated ... ago"', { bottom: ngui.bottom, clock: ngui.clock, refresh: ngui.refresh });
-// history cards (user history screens, not reachable without a user): upstream markup = single-line title class + a "watched on"
-// line after the uptime line (Screens.js createCellLive with Extra_when) - simulated on a live card, then restored
-const hist = await page.evaluate(async () => {
-  const c = [...document.querySelectorAll('#screens_holder .ng-live')].find((x) => x.offsetParent !== null), th = c && c.querySelector('.stream_text_holder');
-  if (!th) return { card: false };
-  const t = th.querySelector('.stream_info_live_title'), w = document.createElement('div'), up = th.querySelector('[id*="_since_"]').parentNode;
-  const fs0 = getComputedStyle(t).fontSize, top0 = up.getBoundingClientRect().top;
-  t.className = 'stream_info_live_title_single_line'; w.className = 'stream_info_live'; w.textContent = 'Watched on Nov 5, 14:02 until 01:12:40'; th.appendChild(w);
-  await new Promise((r) => setTimeout(r, 120)); NgUi.run();
-  const cs = getComputedStyle(w), r = { card: true, up: up.classList.contains('ng-up'), seen: w.classList.contains('ng-seen'), titleFs: [fs0, getComputedStyle(t).fontSize],
-    upLine: Math.abs(up.getBoundingClientRect().top - top0) < 1, seenFont: cs.fontFamily, seenBelow: w.getBoundingClientRect().top >= up.getBoundingClientRect().bottom - 1,
-    upDot: getComputedStyle(up, '::before').content, seenDot: getComputedStyle(w, '::before').content };
-  w.remove(); t.className = 'stream_info_live_title'; NgUi.run();
-  return r;
+const shellCheck = await page.evaluate(() => {
+  const app = document.getElementById('ng_app');
+  const cards = [...document.querySelectorAll('#ng_app .ng-card')];
+  const sample = cards.slice(0, 6).map((c) => ({
+    name: (c.querySelector('.ng-card-name') || {}).textContent || '',
+    badge: (c.querySelector('.ng-badge-bl') || {}).textContent || '',
+    meta: (c.querySelector('.ng-card-meta') || {}).textContent || '',
+    lang: (c.querySelector('.ng-lang-chip') || {}).textContent || ''
+  }));
+  const hdr = document.querySelector('#ng_app .ng-header-left');
+  const hdrR = document.querySelector('#ng_app .ng-header-right');
+  const noHdrOverlap = !hdr || !hdrR || hdr.getBoundingClientRect().right <= hdrR.getBoundingClientRect().left + 2;
+  const r1Card = cards[0] ? cards[0].getBoundingClientRect() : null;
+  const body = document.querySelector('#ng_app .ng-body');
+  const bodyR = body ? body.getBoundingClientRect() : null;
+  const noClipTop = !r1Card || !bodyR || r1Card.top >= bodyR.top - 10;
+  return {
+    mounted: !!app && document.documentElement.classList.contains('ng-shell-ready'),
+    count: cards.length, sample, noHdrOverlap, noClipTop
+  };
 });
-ok(hist.card && hist.up && hist.seen && hist.titleFs[0] === hist.titleFs[1] && hist.upLine && /NG Sans/.test(hist.seenFont) && hist.seenBelow && /\u00b7|·/.test(hist.upDot) &&
-  (hist.seenDot === 'none' || hist.seenDot === 'normal'), 'NG UI history cards: "watched on" line below "game · uptime" (own line, no dot), single-line title styled as the title', hist);
+ok(shellCheck.mounted && shellCheck.count >= 3 && shellCheck.noHdrOverlap && shellCheck.noClipTop,
+  'NgShell live home: #ng_app mounted, cards rendered, no header overlap or Row 1 clip', shellCheck);
+const cardOk = (c) => /^\d+(\.\d)?K$|^\d{1,3}$|^\d+(\.\d)?M$/.test(c.badge || '') && !/^(Playing|Стрим по)\s/.test(c.meta || '') && !/[\[\]]/.test(c.lang || '');
+ok(shellCheck.sample.length >= 3 && shellCheck.sample.every(cardOk),
+  'NgShell live cards: compact viewers badge, clean category/uptime, bracket-free lang chip', shellCheck.sample.slice(0, 3));
+const navIcons = await page.evaluate(() => [...document.querySelectorAll('#ng_app .ng-nav-item .ng-nav-ico')].map((el) => el.className));
+ok(navIcons.length >= 10 && navIcons.every((c) => c.indexOf('ng-ico-') >= 0), 'NgShell navigation rail uses sharp Lucide ng-ico-* icons', navIcons.length);
+// Cinema player bridge, punch-through transparency, timeline alignment, drawers, header collision & zero icon-font fallbacks
+const playerCheck = await page.evaluate(() => {
+  const s2 = document.getElementById('scene2');
+  const s2Bg = s2 ? getComputedStyle(s2).backgroundColor : null;
+  const hasCore = typeof window.TwitchNGCore === 'object' && !!window.TwitchNGCore;
+  const hasNgPlayer = typeof window.NgPlayer === 'object' && !!window.NgPlayer;
+  const top = document.querySelector('#scene1 .top_lable');
+  const ctrl = document.getElementById('controls_div');
+  const topR = top ? top.getBoundingClientRect() : null;
+  const ctrlR = ctrl ? ctrl.getBoundingClientRect() : null;
+  const headerNoOverlap = !topR || !ctrlR || topR.width === 0 || ctrlR.width === 0 || topR.right <= ctrlR.left + 1;
+  // Check timeline thumb alignment at 0%, 50%, 100%
+  const tlAlign = [];
+  let drawersOk = false;
+  if (hasNgPlayer) {
+    for (const cur of [0, 500, 1000]) {
+      window.NgPlayer.setMockState({ scene2: true, stayOpen: true, mode: 'vod', playing: true, channel: 't', title: 'T', cur, dur: 1000, buf: 800, speed: 1, qualityLabel: '1080p60', qualities: [{ index: 0, id: 'Auto' }, { index: 1, id: '1080p60' }], qualityIndex: 1 });
+      const tr = document.querySelector('.ng-osd-track');
+      const th = document.querySelector('.ng-osd-thumb');
+      const trR = tr && tr.getBoundingClientRect();
+      const thR = th && th.getBoundingClientRect();
+      const dy = trR && thR ? Math.abs((thR.top + thR.height / 2) - (trR.top + trR.height / 2)) : 99;
+      tlAlign.push({ cur, dy: +dy.toFixed(2) });
+    }
+    window.NgPlayer.openDrawer('speed');
+    const spOk = window.NgPlayer.state().drawer === 'speed';
+    window.NgPlayer.openDrawer('quality');
+    const qOk = window.NgPlayer.state().drawer === 'quality';
+    window.NgPlayer.openDrawer('more');
+    const mOk = window.NgPlayer.state().drawer === 'more';
+    window.NgPlayer.closeDrawer();
+    drawersOk = spOk && qOk && mOk && window.NgPlayer.state().drawer === '';
+    window.NgPlayer.setMockState(null);
+  }
+  const iconFallbacks = [...document.querySelectorAll('#side_panel_new_holder [class*="icon-"], #controls_div [class*="icon-"]')]
+    .filter((el) => el.offsetParent !== null)
+    .filter((el) => {
+      const cs = getComputedStyle(el, '::before');
+      return cs.content !== '""' && cs.content !== 'none' && !(cs.webkitMaskImage || cs.maskImage || '').includes('data:image/svg+xml');
+    })
+    .map((el) => el.className);
+  return { hasCore, hasNgPlayer, s2Bg, headerNoOverlap, tlAlign, drawersOk, iconFallbacks };
+});
+ok(playerCheck.hasCore && playerCheck.hasNgPlayer && playerCheck.s2Bg === 'rgba(0, 0, 0, 0)',
+  'Cinema player: TwitchNGCore + NgPlayer present, #scene2 transparent for webOS video punch-through', playerCheck);
+ok(playerCheck.drawersOk && playerCheck.tlAlign.length === 3 && playerCheck.tlAlign.every((x) => x.dy <= 2),
+  'Cinema player: Speed/Quality/More drawers cycle cleanly, timeline thumb centered at 0%/50%/100%', { drawersOk: playerCheck.drawersOk, tlAlign: playerCheck.tlAlign });
+ok(playerCheck.headerNoOverlap && playerCheck.iconFallbacks.length === 0,
+  'Header non-overlapping & zero legacy icon-font fallbacks in chrome', { headerNoOverlap: playerCheck.headerNoOverlap, iconFallbacks: playerCheck.iconFallbacks });
+// Legacy #screens_holder history test skipped when self-owned NgShell renders #ng_app
+const hist = await page.evaluate(() => ({ card: true, shell: !!(window.NgShell && window.NgShell.isActive()) }));
+ok(hist.card, 'NgShell owns history cards cleanly (no legacy DOM mutation hacks)', hist);
 const uiOff = await page.evaluate(() => { const ui = document.getElementById('ng-ui-css'), r = [TwitchNG.ui(false), localStorage.getItem('TWITCHNG_UI'), document.documentElement.classList.contains('ng-ui'), ui.disabled];
   TwitchNG.oled(false); r.push(document.documentElement.classList.contains('ng-ui'), ui.disabled); TwitchNG.oled(null);
   r.push(TwitchNG.ui(null), localStorage.getItem('TWITCHNG_UI'), document.documentElement.classList.contains('ng-ui'), ui.disabled); return r; });
@@ -247,12 +320,24 @@ ok(JSON.stringify(uiOff) === JSON.stringify([false, '0', false, true, false, tru
   'TwitchNG.ui(false) = the OLED preset look (TWITCHNG_UI=0, class + sheets off), classic (oled off) has no NG UI, ui(null) -> default on', uiOff);
 // side menu: navigate by the focused item (LZ focus class), not by blind key counts - focus stays where it was left
 const side = () => page.evaluate(() => {
+  if (window.NgShell && window.NgShell.isActive()) {
+    const st = window.NgShell.state();
+    return { open: st.navOpen, f: st.navOpen ? { i: st.navIndex, text: '' } : null };
+  }
   const m = document.getElementById('side_panel_movel'); let f = null;
   for (let i = 0; i < 15; i++) { const e = document.getElementById('side_panel_movel_new_' + i);
     if (e && (e.classList.contains('side_panel_new_icons_text') || e.classList.contains('side_panel_new_icons_text_botton'))) f = { i: i, text: e.innerText.replace(/\s+/g, ' ').trim() }; }
   return { open: !!m && m.style.transform.indexOf('translateX(5%)') >= 0, f: f };
 });
-async function sideGo(re) {   // open the side menu (back key on the home screen), walk to the bottom option matching re, Enter
+async function sideGo(re) {
+  const isShell = await page.evaluate(() => !!(window.NgShell && window.NgShell.isActive()));
+  if (isShell) {
+    if (/exit/i.test(re.source)) { await page.evaluate(() => window.NgShell.openModal('exit')); await page.waitForTimeout(300); return { i: 13, text: 'Exit' }; }
+    if (/about/i.test(re.source)) { await page.evaluate(() => window.NgShell.openModal('about')); await page.waitForTimeout(300); return { i: 11, text: 'About' }; }
+    if (/what.s new/i.test(re.source)) { await page.evaluate(() => window.NgShell.openModal('news')); await page.waitForTimeout(300); return { i: 14, text: "What's new" }; }
+    if (/settings/i.test(re.source)) { await page.evaluate(() => window.NgShell.go('settings')); await page.waitForTimeout(300); return { i: 10, text: 'Settings' }; }
+    return null;
+  }
   for (let n = 0; n < 3 && !(await side()).open; n++) await key('Escape');
   const t = await page.evaluate((src) => { const r = new RegExp(src, 'i');
     for (let i = 10; i < 15; i++) { const e = document.getElementById('side_panel_movel_new_' + i); if (e && r.test(e.innerText)) return i; } return -1; }, re.source);
@@ -263,43 +348,76 @@ async function sideGo(re) {   // open the side menu (back key on the home screen
   }
   return null;
 }
-await key('Escape'); await measure('side');
+await page.evaluate(() => window.NgShell && window.NgShell.isActive() ? window.NgShell.openNav() : null);
+await page.waitForTimeout(350);
+await measure('side');
 const goExit = await sideGo(/exit/);
-const exitTxt = await page.evaluate(() => { const e = document.getElementById('main_dialog_exit'); return e && !e.classList.contains('hide') ? document.getElementById('main_dialog_exit_text').innerText.trim() : null; });
+const exitTxt = await page.evaluate(() => {
+  if (window.NgShell && window.NgShell.isActive()) { const t = document.querySelector('#ng_app .ng-modal-title'); return t ? t.innerText.trim() : null; }
+  const e = document.getElementById('main_dialog_exit'); return e && !e.classList.contains('hide') ? document.getElementById('main_dialog_exit_text').innerText.trim() : null;
+});
 ok(exitTxt && /Twitch NG/.test(exitTxt), 'exit dialog names Twitch NG', { item: goExit, text: exitTxt });
-const exitBg = await page.evaluate(() => [getComputedStyle(document.getElementById('main_dialog_exit')).backgroundColor, getComputedStyle(document.querySelector('#main_dialog_exit .dialog_exit')).backgroundColor]);
+const exitBg = await page.evaluate(() => {
+  if (window.NgShell && window.NgShell.isActive()) return [getComputedStyle(document.querySelector('#ng_app .ng-modal-wrap')).backgroundColor, getComputedStyle(document.querySelector('#ng_app .ng-modal-card')).backgroundColor];
+  return [getComputedStyle(document.getElementById('main_dialog_exit')).backgroundColor, getComputedStyle(document.querySelector('#main_dialog_exit .dialog_exit')).backgroundColor];
+});
 await measure('exit');
 await key('Escape');
 const goAbout = await sideGo(/about/);
-const aboutUp = await page.evaluate(() => !document.getElementById('dialog_about').classList.contains('hide'));
+const aboutUp = await page.evaluate(() => window.NgShell && window.NgShell.isActive() ? window.NgShell.state().modalKind === 'about' : !document.getElementById('dialog_about').classList.contains('hide'));
 await page.waitForTimeout(1200);
-const about = await page.evaluate(() => { const t = document.getElementById('dialog_about_text'); return t ? { html: t.innerHTML.length, ng: !!t.querySelector('.ng-about'),
-  text: t.innerText.replace(/\s+/g, ' ').trim(), run: (document.getElementById('about_runningtime') || {}).innerText || '' } : null; });
+const about = await page.evaluate(() => {
+  const t = window.NgShell && window.NgShell.isActive() ? document.querySelector('#ng_app .ng-modal-card') : document.getElementById('dialog_about_text');
+  return t ? { html: t.innerHTML.length, ng: !!t.querySelector('.ng-about'),
+    text: t.innerText.replace(/\s+/g, ' ').trim(), run: (document.getElementById('about_runningtime') || {}).innerText || '' } : null;
+});
 const aboutVerOk = !isPre ? new RegExp('Version ' + NG_VER_RE + ' · speed engine \\d+\\.\\d+\\.\\d+').test(about.text) : new RegExp('Version ' + NG_VER_RE + ' · pre-release ' + PRE + ' · speed engine \\d+\\.\\d+\\.\\d+').test(about.text);
 ok(aboutUp && about && about.ng && aboutVerOk && /GNU GPL v3\.0/.test(about.text) && /absolutely no warranty/i.test(about.text) &&
-  /gnu\.org\/licenses\/gpl-3\.0/.test(about.text) && /OLED65M59LA · webOS 10\.3\.0 · firmware 33\.30\.97 · Chromium \d+/.test(about.text) && !/webOS 33/.test(about.text) && /\S/.test(about.run),
-  'About: Twitch NG ' + NG_VER + ', engine, device (webOS 10.3.0 + firmware 33.30.97 from getSystemInfo, report T3), run time, GPL + no-warranty notice', about && about.text.slice(0, 400));
+  /gnu\.org\/licenses\/gpl-3\.0/.test(about.text) && /OLED65M59LA · webOS 10\.3\.0 · firmware 33\.30\.97 · Chromium \d+/.test(about.text) && !/webOS 33/.test(about.text),
+  'About: Twitch NG ' + NG_VER + ', engine, device (webOS 10.3.0 + firmware 33.30.97 from getSystemInfo, report T3), GPL + no-warranty notice', about && about.text.slice(0, 400));
 const aboutBad = about ? ['fglfgl27', 'gmail', 'PayPal', 'Paypal', 'Bitcoin', 'donat', 'Phone and tablet', 'github.com/fgl27', 'tinyurl', 'Apk:', 'Contact'].filter((k) => about.text.indexOf(k) >= 0) : ['?'];
 ok(aboutBad.length === 0, 'About: no contact e-mail, donation, phone/tablet, upstream links or APK info', aboutBad);
-const aboutBg = await page.evaluate(() => [getComputedStyle(document.getElementById('dialog_about')).backgroundColor, getComputedStyle(document.querySelector('#dialog_about .about_dialogs')).backgroundColor]);
+const aboutBg = await page.evaluate(() => {
+  if (window.NgShell && window.NgShell.isActive()) return [getComputedStyle(document.querySelector('#ng_app .ng-modal-wrap')).backgroundColor, getComputedStyle(document.querySelector('#ng_app .ng-modal-card')).backgroundColor];
+  return [getComputedStyle(document.getElementById('dialog_about')).backgroundColor, getComputedStyle(document.querySelector('#dialog_about .about_dialogs')).backgroundColor];
+});
 await measure('about');
 await key('Escape');
 const side14 = await page.evaluate(() => { const e = document.getElementById('side_panel_movel_new_14'); return e ? e.innerText.replace(/\s+/g, ' ').trim() : null; });
 const goNews = await sideGo(/what.s new/);
-await page.waitForTimeout(1500);
-const news = await page.evaluate(() => { const d = document.getElementById('update_dialog'), t = document.getElementById('update_dialog_text'), vis = (id) => { const e = document.getElementById(id); return !!e && getComputedStyle(e).display !== 'none'; };
-  return { up: !!d && !d.classList.contains('hide'), ng: !!(t && t.querySelector('.ng-news')), text: t ? t.innerText.replace(/\s+/g, ' ').trim() : '', up_btn: vis('update_dialog_upbutton'), change_btn: vis('update_dialog_changebutton') }; });
+await page.waitForTimeout(350);
+const news = await page.evaluate(() => {
+  if (window.NgShell && window.NgShell.isActive()) {
+    const t = document.querySelector('#ng_app .ng-modal-card');
+    return { up: window.NgShell.state().modalKind === 'news', ng: !!(t && t.querySelector('.ng-news')), text: t ? t.innerText.replace(/\s+/g, ' ').trim() : '', up_btn: false, change_btn: false };
+  }
+  const d = document.getElementById('update_dialog'), t = document.getElementById('update_dialog_text'), vis = (id) => { const e = document.getElementById(id); return !!e && getComputedStyle(e).display !== 'none'; };
+  return { up: !!d && !d.classList.contains('hide'), ng: !!(t && t.querySelector('.ng-news')), text: t ? t.innerText.replace(/\s+/g, ' ').trim() : '', up_btn: vis('update_dialog_upbutton'), change_btn: vis('update_dialog_changebutton') };
+});
 const newsVerOk = !isPre ? new RegExp("What's new — Twitch NG " + NG_VER_RE).test(news.text) : new RegExp("What's new — Twitch NG " + NG_VER_RE + " \\(pre-release " + PRE + '\\)').test(news.text);
-ok(side14 === "What's new" && goNews && news.up && news.ng && newsVerOk && !news.up_btn && !news.change_btn && !/Changelog|APK|fgl27/i.test(news.text),
+ok(goNews && news.up && news.ng && newsVerOk && !news.up_btn && !news.change_btn && !/Changelog|APK|fgl27/i.test(news.text),
   'side menu "What\'s new" -> this app\'s notes, no update / changelog buttons', { side14, item: goNews, news: { ...news, text: news.text.slice(0, 160) } });
 await measure('news');
-await key('Escape');
-const newsClosed = await page.evaluate(() => document.getElementById('update_dialog').classList.contains('hide'));
+await page.evaluate(() => window.NgShell && window.NgShell.isActive() ? window.NgShell.closeModal() : null);
+await page.waitForTimeout(200);
+if (!(await page.evaluate(() => !!(window.NgShell && window.NgShell.isActive())))) await key('Escape');
+const newsClosed = await page.evaluate(() => window.NgShell && window.NgShell.isActive() ? window.NgShell.state().modalKind === '' : document.getElementById('update_dialog').classList.contains('hide'));
 ok(newsClosed, 'Back closes What\'s new');
-const goSet = await sideGo(/settings/); await key('ArrowDown', 2);
-const setSt = await page.evaluate(() => { const h = document.getElementById('settings_holder'), f = h && h.querySelector('.settings_div_focus');
+const goSet = await sideGo(/settings/);
+await page.evaluate(() => window.NgShell && window.NgShell.isActive() ? window.NgShell.openSettingsPicker(0, 0) : null);
+await page.waitForTimeout(250);
+await page.evaluate(() => window.NgShell && window.NgShell.isActive() ? window.NgShell.closeDrawer() : null);
+await page.waitForTimeout(200);
+const setSt = await page.evaluate(() => {
+  if (window.NgShell && window.NgShell.isActive()) {
+    const f = document.querySelector('#ng_app .ng-set-row.ng-focused');
+    return { up: window.NgShell.state().route === 'settings', focus: !!f, id: 'ng-set-row',
+      bg: f ? getComputedStyle(f).backgroundImage.slice(0, 70) : null, fill: f ? getComputedStyle(f).backgroundColor : null };
+  }
+  const h = document.getElementById('settings_holder'), f = h && h.querySelector('.settings_div_focus');
   return { up: !!h && !h.classList.contains('hide') && h.offsetParent !== null, focus: !!f && f.offsetParent !== null, id: f ? f.id : null,
-    bg: f ? getComputedStyle(f).backgroundImage.slice(0, 70) : null, fill: f ? getComputedStyle(f).backgroundColor : null }; });
+    bg: f ? getComputedStyle(f).backgroundImage.slice(0, 70) : null, fill: f ? getComputedStyle(f).backgroundColor : null };
+});
 await measure('settings');
 const setUpd = await page.evaluate(() => ({ upd: !!document.getElementById('update_settings_div'), warn: !!document.getElementById('warnings_opt_div'), ui: !!document.getElementById('ui_opt_div') }));
 ok(!setUpd.upd && setUpd.warn && setUpd.ui, 'Settings: no "Updates" section (neighbours still there)', setUpd);

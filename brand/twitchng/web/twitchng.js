@@ -51,7 +51,7 @@
     // @font-face are gone, the app's own Roboto is back
     function uiCss() {
         var l = doc.getElementsByTagName('link'), r = [], i;
-        for (i = 0; i < l.length; i++) if (/\/ng-(?:ui|icons)\.css(?:\?|$)/.test(l[i].getAttribute('href') || '')) r.push(l[i]);
+        for (i = 0; i < l.length; i++) if (/\/ng-(?:ui|app|player|icons)\.css(?:\?|$)/.test(l[i].getAttribute('href') || '')) r.push(l[i]);
         return r;
     }
     // a later @font-face wins: main.js re-appends icons.min.css (its Roboto faces) when its style check fails, so the NG sheets

@@ -115,11 +115,27 @@
     }
     function video(holder, time, L) {
         stats.cards++;
-        // text holder children: name + language row, title, game, date line (a plain div), history only: "watched on ..." line
+        // Resilient child matching (no brittle kids[2]/kids[3]/kids[4] assumptions):
+        // scan .stream_text_holder children by structure and content for game, date line, and history "watched on" line.
         var img = holder.querySelector('.stream_thumbnail_live_img'), th = holder.querySelector('.stream_text_holder'),
-            kids = th ? th.children : [], when = kids[3] && (!kids[3].className || has(kids[3], 'ng-when')) ? kids[3] : null,
-            date = when && when.querySelector('.stream_info_live'), seen = kids[4] && has(kids[4], 'stream_info_live') ? kids[4] : null,
-            game = kids[2] && has(kids[2], 'stream_info_live') ? kids[2] : null, lng = time.parentNode && time.parentNode.lastElementChild, m, t;
+            kids = th ? th.children : [], when = null, date = null, seen = null, game = null,
+            lng = time.parentNode && time.parentNode.lastElementChild, i, el, inner, txt, m, t;
+        for (i = 1; i < kids.length; i++) {
+            el = kids[i];
+            if (!el) continue;
+            if (!el.className || has(el, 'ng-when')) {
+                inner = el.querySelector('.stream_info_live');
+                if (inner) { when = el; date = inner; continue; }
+            }
+            if (has(el, 'stream_info_live')) {
+                txt = el.textContent || '';
+                if (!seen && (has(el, 'ng-seen') || /(watched|просмотр|смотрели|viewed)/i.test(txt))) {
+                    seen = el;
+                } else if (!game && !has(el, 'stream_info_live_title') && !has(el, 'stream_info_live_title_single_line')) {
+                    game = el;
+                }
+            }
+        }
         setClass(when, 'ng-when', !!date);
         setClass(seen, 'ng-seen', true);
         if (img) badge(img, 'ng-dur', dur(time.textContent));
@@ -161,12 +177,14 @@
     // ---- side panel / header
     var BOTTOM = ['ng-ico-settings', 'ng-ico-about', 'ng-ico-controls', 'ng-ico-exit', 'ng-ico-news'];
     function side() {
-        var i, fx, mv, f, act, sp = byId('side_panel_movel'), tr;
+        var i, fx, mv, f, act, sp = byId('side_panel_movel'), holder = byId('side_panel_new_holder'), tr, isOpen;
         if (sp) {
             tr = (sp.style && sp.style.transform) || '';
-            setClass(sp, 'ng-side-open', /translateX\(\s*5%\s*\)|translate3d\(\s*5%/i.test(tr));
+            isOpen = /translateX\(\s*5%\s*\)|translate3d\(\s*5%/i.test(tr);
+            setClass(sp, 'ng-side-open', isOpen);
+            if (holder) setClass(holder, 'ng-side-open', isOpen);
         }
-        setClass(byId('side_panel_new_holder'), 'ng-icons', true);
+        setClass(holder, 'ng-icons', true);
         for (i = 10; i <= 14; i++) setClass(byId('side_panel_movel_new_' + i), BOTTOM[i - 10], true);
         for (i = 0; i < 10; i++) {   // open menu: the focused row / current section also lights the rail icon of that row
             fx = byId('side_panel_new_' + i); mv = byId('side_panel_movel_new_' + i);
@@ -211,7 +229,7 @@
     function pass() {
         queued = false;
         var L = lang(), list = pend, i, sh;
-        if (!on()) { for (i = 0; i < list.length; i++) list[i].ngQueued = false; pend = []; all = wantSide = wantHead = false; return; }
+        if (!on() || (w.NgShell && w.NgShell.isActive && w.NgShell.isActive())) { for (i = 0; i < list.length; i++) list[i].ngQueued = false; pend = []; all = wantSide = wantHead = false; return; }
         pend = []; stats.passes++;
         for (i = 0; i < list.length; i++) list[i].ngQueued = false;
         if (all) { sh = byId('screens_holder'); list = sh ? sh.querySelectorAll(CARDS) : []; all = false; }

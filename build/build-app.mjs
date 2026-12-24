@@ -64,9 +64,14 @@ function ngVersion() {
 }
 const NG = { id: 'com.twitchng.tv', title: 'Twitch NG', version: ngVersion(), iconColor: { L3: '#9146FF', L4: '#9146FF', A: '#9146FF', B: '#2F6FE0', C: '#2F6FE0' } };
 const NG_WEB = [['web/twitchng.js', 'githubio/js/twitchng.js'], ['web/twitchng.css', 'githubio/css/twitchng.css'],
-    // Next-Gen UI (DESIGN.md; on by default, twitchng.js switches html.ng-ui + these two stylesheets): layout / tokens / NG Sans,
-    // Lucide icons (GENERATED: tools/make-ng-icons.mjs), the text reshaping layer, the font (GENERATED: tools/make-ng-fonts.py)
-    ['web/ng-ui.css', 'githubio/css/ng-ui.css'], ['web/ng-icons.css', 'githubio/css/ng-icons.css'], ['web/ng-ui.js', 'githubio/js/ng-ui.js'],
+    // Next-Gen UI (DESIGN.md; on by default, twitchng.js switches html.ng-ui + these stylesheets): tokens / NG Sans,
+    // self-owned app shell (ng-app.css, ng-browse.js, ng-settings.js, ng-shell.js), self-owned cinema player (ng-player.{css,js}),
+    // Lucide icons (GENERATED: tools/make-ng-icons.mjs), and the font (GENERATED: tools/make-ng-fonts.py)
+    ['web/ng-ui.css', 'githubio/css/ng-ui.css'], ['web/ng-app.css', 'githubio/css/ng-app.css'],
+    ['web/ng-player.css', 'githubio/css/ng-player.css'], ['web/ng-icons.css', 'githubio/css/ng-icons.css'],
+    ['web/ng-ui.js', 'githubio/js/ng-ui.js'], ['web/ng-player.js', 'githubio/js/ng-player.js'],
+    ['web/ng-browse.js', 'githubio/js/ng-browse.js'], ['web/ng-settings.js', 'githubio/js/ng-settings.js'],
+    ['web/ng-shell.js', 'githubio/js/ng-shell.js'],
     ['web/fonts/ng-sans-400.woff2', 'githubio/css/fonts/ng-sans-400.woff2'], ['web/fonts/ng-sans-600.woff2', 'githubio/css/fonts/ng-sans-600.woff2'],
     ['web/fonts/ng-sans-700.woff2', 'githubio/css/fonts/ng-sans-700.woff2'], ['web/fonts/ng-sans-900.woff2', 'githubio/css/fonts/ng-sans-900.woff2'],
     ['web/fonts/OFL-Onest.txt', 'githubio/css/fonts/OFL-Onest.txt']];
@@ -98,8 +103,8 @@ const NG_INDEX_DROP = [
     { what: 'Firebase + Google Analytics tags', n: 3, re: /<script\b[^>]*\bsrc\s*=\s*['"]https:\/\/www\.(?:gstatic\.com\/firebasejs|googletagmanager\.com)\/[^'"]*['"][^>]*>\s*<\/script>/gi },
     { what: 'dns-prefetch / preconnect to the original project site', n: 2, re: /<link\b[^>]*\brel\s*=\s*['"](?:dns-prefetch|preconnect)['"][^>]*\bhref\s*=\s*['"]https:\/\/fgl27\.github\.io\/?['"][^>]*>/gi }
 ];
-const NG_TAG_RE_G = /<script\b(?=[^>]*\bsrc\s*=\s*['"][^'"]*(?:twitchng|ng-ui)\.js(?:\?[^'"]*)?['"])[^>]*>\s*<\/script>/gi;
-const NG_LINK_RE_G = /<link\b(?=[^>]*\bhref\s*=\s*['"][^'"]*(?:twitchng|ng-ui|ng-icons)\.css(?:\?[^'"]*)?['"])[^>]*>/gi;
+const NG_TAG_RE_G = /<script\b(?=[^>]*\bsrc\s*=\s*['"][^'"]*(?:twitchng|ng-ui|ng-player|ng-browse|ng-settings|ng-shell)\.js(?:\?[^'"]*)?['"])[^>]*>\s*<\/script>/gi;
+const NG_LINK_RE_G = /<link\b(?=[^>]*\bhref\s*=\s*['"][^'"]*(?:twitchng|ng-ui|ng-app|ng-player|ng-icons)\.css(?:\?[^'"]*)?['"])[^>]*>/gi;
 // main.js (minified bundled web app) - exact strings, each must occur exactly `n` times; T = app name (--title)
 const NG_GATE = 'window.TwitchNG&&TwitchNG.';
 function ngMain(T) {
@@ -181,7 +186,134 @@ function ngMain(T) {
         to: 'KL[1].id.replace("source",Wi)+(KL[1].band||"")+(KL[1].codec||""):' },
     { what: 'quality label null-guard 5 (KL[WL])', n: 1,
         from: 'w(QL,"Auto")?"":KL[WL].band+KL[WL].codec',
-        to: 'w(QL,"Auto")?"":(KL[WL].band||"")+(KL[WL].codec||"")' }
+        to: 'w(QL,"Auto")?"":(KL[WL].band||"")+(KL[WL].codec||"")' },
+    // ---- Russian copy polish: missing leading space in Controls Help suffix and redundant "это."
+    { what: 'ru: controls help suffix leading space (fixes D-PadВверх/Внизили, кнопка 3или, вправоили, клипы)или)', n: 1,
+        from: 'uh="\u0438\u043b\u0438 \u0432 \u043d\u0438\u0436\u043d\u0438\u0445 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430\u0445 ',
+        to: 'uh=" \u0438\u043b\u0438 \u0432 \u043d\u0438\u0436\u043d\u0438\u0445 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430\u0445 ' },
+    { what: 'ru: close dialog hint ("чтобы закрыть это." -> "чтобы закрыть")', n: 1,
+        from: 'ua="\u041d\u0430\u0436\u043c\u0438\u0442\u0435 \u041e\u041a \u0438\u043b\u0438 \u043d\u0430\u0437\u0430\u0434, \u0447\u0442\u043e\u0431\u044b \u0437\u0430\u043a\u0440\u044b\u0442\u044c \u044d\u0442\u043e."',
+        to: 'ua="\u041d\u0430\u0436\u043c\u0438\u0442\u0435 \u041e\u041a \u0438\u043b\u0438 \u043d\u0430\u0437\u0430\u0434, \u0447\u0442\u043e\u0431\u044b \u0437\u0430\u043a\u0440\u044b\u0442\u044c"' },
+    { what: 'ru: close dialog hint 2 ("чтобы закрыть это." -> "чтобы закрыть")', n: 1,
+        from: 'ca="\u041d\u0430\u0436\u043c\u0438\u0442\u0435 \u043d\u0430\u0437\u0430\u0434, \u0447\u0442\u043e\u0431\u044b \u0437\u0430\u043a\u0440\u044b\u0442\u044c \u044d\u0442\u043e."',
+        to: 'ca="\u041d\u0430\u0436\u043c\u0438\u0442\u0435 \u043d\u0430\u0437\u0430\u0434, \u0447\u0442\u043e\u0431\u044b \u0437\u0430\u043a\u0440\u044b\u0442\u044c"' },
+    // ---- Lifecycle notification hooks for self-owned app shell (ng-shell.js)
+    { what: 'ng-shell hook: Screens_loadDataSuccessFinish (H9)', n: 1,
+        from: 'function H9(e){',
+        to: 'function H9(e){setTimeout(function(){if(window.NgShell&&NgShell.onData)try{NgShell.onData(e)}catch(x){}},0);' },
+    { what: 'ng-shell hook: Screens_loadDataError (E9)', n: 1,
+        from: 'function E9(e){',
+        to: 'function E9(e){setTimeout(function(){if(window.NgShell&&NgShell.onData)try{NgShell.onData(e)}catch(x){}},0);' },
+    { what: 'ng-shell hook: ChannelContent render (Db)', n: 1,
+        from: 'function Db(){',
+        to: 'function Db(){setTimeout(function(){if(window.NgShell&&NgShell.onChannel)try{NgShell.onChannel()}catch(x){}},0);' },
+    { what: 'ng-shell hook: ChannelContent follow state (Tb)', n: 1,
+        from: 'function Tb(){',
+        to: 'function Tb(){setTimeout(function(){if(window.NgShell&&NgShell.onChannel)try{NgShell.onChannel()}catch(x){}},0);' },
+    { what: 'ng-shell hook: Game follow state (bH)', n: 1,
+        from: 'function bH(){',
+        to: 'function bH(){setTimeout(function(){if(window.NgShell&&NgShell.onGameFollow)try{NgShell.onGameFollow(!!pH)}catch(x){}},0);' },
+    { what: 'ng-shell hook: Device auth code received (Ig)', n: 1,
+        from: 'function Ig(e){var a,t;',
+        to: 'function Ig(e){var a,t;if(200===e.status)try{var _ngd=JSON.parse(e.responseText);if(_ngd&&_ngd.user_code){if(window.TwitchNGCore)TwitchNGCore._auth={code:_ngd.user_code,uri:_ngd.verification_uri};if(window.NgShell&&NgShell.onAuthCode)NgShell.onAuthCode(_ngd.user_code,_ngd.verification_uri)}}catch(x){}' },
+    // ---- Direct core bridge (window.TwitchNGCore) for self-owned cinema player (ng-player.js) & app shell (ng-shell.js)
+    { what: 'expose window.TwitchNGCore bridge for ng-player.js and ng-shell.js', n: 1,
+        from: 'Screens_PlaybackTimeSetVodDuration:uH};e.smartTwitchTV=cS',
+        to: 'Screens_PlaybackTimeSetVodDuration:uH};e.TwitchNGCore={' +
+            '_auth:null,' +
+            'SCREENS:{live:_S,users:gS,featured:vS,games:bS,vod:yS,clip:wS,userLive:kS,userGames:AS,userVod:xS,userChannels:SS,' +
+            'searchGames:CS,searchLive:jS,searchChannels:IS,channelContent:VS,channelVod:PS,channelClip:MS,addUser:zS,' +
+            'aGame:OS,aGameVod:TS,aGameClip:DS,histLive:ES,histVod:BS,histClip:qS,blocked:NS,searchVod:GS},' +
+            'isScene1Visible:function(){try{return!!Gj()}catch(x){return!1}},' +
+            'isScene2Visible:function(){try{return!!Jj()}catch(x){return!1}},' +
+            'isWelcomeVisible:function(){try{return!!VC()}catch(x){return!1}},' +
+            'isNativeBlockingModal:function(){try{return!!(aC("backup_dialog")||aC("dialog_codecs")||aC("dialog_settings")||aC("yes_no_dialog")||aC("password_dialog"))}catch(x){return!1}},' +
+            'getScreen:function(k){var sc=M&&M[k];if(!sc)return null;var items=[],keys=[],i,p,raw=sc.DataObj||{};' +
+            'for(p in raw)if(Object.prototype.hasOwnProperty.call(raw,p))keys.push(p);' +
+            'keys.sort(function(a,b){var x=a.split("_"),y=b.split("_");var r=(parseInt(x[0],10)||0)-(parseInt(y[0],10)||0);return r||((parseInt(x[1],10)||0)-(parseInt(y[1],10)||0))});' +
+            'for(i=0;i<keys.length;i++)if(raw[keys[i]]&&Array.isArray(raw[keys[i]]))items.push({id:keys[i],data:raw[keys[i]]});' +
+            'return{key:k,loading:!!sc.loadingData,ended:!!sc.dataEnded,empty:!!sc.emptyContent,status:!!sc.status,firstRunEnd:!!sc.FirstRunEnd,' +
+            'screenType:sc.screenType,lastRefresh:sc.lastRefresh||0,periodPos:sc.periodPos||2,highlight:!!sc.highlight,itemsCount:items.length,items:items}},' +
+            'loadScreen:function(k,force){try{d.Main_Go=k;var sc=M&&M[k];if(!sc)return!1;if(force||!sc.status){z9(k);return!0}if(window.NgShell&&NgShell.onData)setTimeout(function(){NgShell.onData(k)},0);return!0}catch(x){return!1}},' +
+            'loadMore:function(k){try{var sc=M&&M[k];if(sc&&!sc.loadingData&&!sc.dataEnded){T9(k);return!0}}catch(x){}return!1},' +
+            'setPeriod:function(k,pos){try{var sc=M&&M[k];if(!sc)return!1;sc.periodPos=pos;if(k===wS)g("Clip_periodPos",pos);else if(k===yS)g("vod_periodPos",pos);z9(k);return!0}catch(x){return!1}},' +
+            'setHighlight:function(k,on){try{var sc=M&&M[k];if(!sc)return!1;sc.highlight=!!on;if(k===yS)g("Vod_highlight",on?"true":"false");z9(k);return!0}catch(x){return!1}},' +
+            'setSearchQuery:function(q){try{d.Search_data=String(q||"");return!0}catch(x){return!1}},' +
+            'openChannel:function(info){try{if(!info)return!1;d.Main_selectedChannel=String(info.login||"");d.Main_selectedChannelDisplayname=String(info.displayName||info.login||"");' +
+            'd.Main_selectedChannel_id=String(info.id||"");d.Main_selectedChannelLogo=String(info.logo||"");d.Main_selectedChannelPartner=!!info.partner;' +
+            'd.Main_Go=VS;kb();if(M&&M[PS])z9(PS);if(M&&M[MS])z9(MS);return!0}catch(x){return!1}},' +
+            'getChannelInfo:function(){return{id:d.Main_selectedChannel_id||"",login:d.Main_selectedChannel||"",displayName:d.Main_selectedChannelDisplayname||"",' +
+            'logo:d.Main_selectedChannelLogo||"",partner:!!d.Main_selectedChannelPartner,banner:typeof _b==="string"?_b:"",offlineImg:typeof hb==="string"?hb:"",' +
+            'bio:typeof pb==="string"?pb:"",followers:typeof cb==="number"||typeof cb==="string"?cb:"",isFollowing:!!M_,live:db&&db.length?db[0]:null}},' +
+            'toggleChannelFollow:function(){try{if(Ug()){O_=!1;T_=d.Main_selectedChannel_id;(M_?ag:Z_)();return!0}}catch(x){}return!1},' +
+            'openGame:function(id,name){try{d.Main_gameSelected_id=String(id||"");d.Main_gameSelected=String(name||"");d.Main_Go=OS;fH();if(M&&M[OS])z9(OS);if(M&&M[TS])z9(TS);if(M&&M[DS])z9(DS);return!0}catch(x){return!1}},' +
+            'getGameFollow:function(){return!!pH},' +
+            'toggleGameFollow:function(){try{if(Rg()){AH();return!0}}catch(x){}return!1},' +
+            'playLive:function(data,screenName){try{if(!data)return!1;n3();s=data;I.data=data;d.Play_isHost=!1;Wj();W7("live",s[6],s[3],s[15],screenName||"Live");return!0}catch(x){return!1}},' +
+            'playVod:function(data,screenName){try{if(!data)return!1;n3();s=data;d.Main_selectedChannelDisplayname=s[1];XH=s[2];I.data[3]=s[3]||"";ZH=I.data[3]?wt+ae+I.data[3]:"";KH=s[4];' +
+            'if(s[16])I.data[18]=s[16];d.Main_selectedChannel=s[6];d.ChannelVod_vodId=s[7];QH=s[9];WH=s[10];oM=parseInt(s[11],10)||0;d.Main_selectedChannel_id=s[14];d.Main_selectedChannelLogo=s[15];' +
+            'e3();W7("vod",s[6],s[3],s[9],screenName||"Vod");return!0}catch(x){return!1}},' +
+            'playClip:function(data,screenName){try{if(!data)return!1;n3();RH=(s=data)[0];oM=parseInt(s[1],10)||0;d.Main_selectedChannel_id=s[2];I.data[3]=s[3]||"";LH=I.data[3]?ae+I.data[3]:"";' +
+            'if(s[18]){YH=s[18];I.data[18]=YH}d.Main_selectedChannelDisplayname=s[4];d.Main_selectedChannelLogo=s[5];HH=s[7];d.Main_selectedChannel=s[6];d.ChannelVod_vodId=s[8];' +
+            'JH=parseInt(s[9],10)||0;GH=s[10];FH=s[11];UH=It+s[16];NH=s[14]+je;Fj(function(){Hj();t3();XT();W7("clip",s[6],s[3],s[17],screenName||"Clip")});return!0}catch(x){return!1}},' +
+            'getUsers:function(){var out=[],i,u;if(b&&b.length)for(i=0;i<b.length;i++){u=b[i];if(!u)continue;out.push({index:i,id:String(u.id||""),name:String(u.name||""),displayName:String(u.display_name||u.name||""),logo:String(u.logo||""),hasToken:!!u.access_token})}return out},' +
+            'isLoggedIn:function(){try{return!!Rg()}catch(x){return!1}},' +
+            'hasToken:function(){try{return!!Ug()}catch(x){return!1}},' +
+            'switchUser:function(idx){try{if(b&&b[idx]){Zg(idx);return!0}}catch(x){}return!1},' +
+            'removeUser:function(idx){try{if(b&&b[idx]){Xg(idx);return!0}}catch(x){}return!1},' +
+            'startDeviceAuth:function(){try{d.Main_Go=zS;e.TwitchNGCore._auth=null;Ag();return!0}catch(x){return!1}},' +
+            'cancelDeviceAuth:function(){try{bg();return!0}catch(x){return!1}},' +
+            'getAuthState:function(){return e.TwitchNGCore._auth||null},' +
+            'getHistory:function(type){try{if(m&&b&&b.length&&m[b[0].id]&&m[b[0].id][type])return m[b[0].id][type].slice()}catch(x){}return[]},' +
+            'removeHistoryItem:function(type,id){try{if(!m||!b||!b.length||!m[b[0].id]||!m[b[0].id][type])return!1;var arr=m[b[0].id][type],i,sid=String(id);' +
+            'for(i=0;i<arr.length;i++)if(String(arr[i].id)===sid){var it=arr.splice(i,1)[0];try{mU();fU(it,type)}catch(y){}g("Main_values_History_data",JSON.stringify(m));return!0}}catch(x){}return!1},' +
+            'clearHistory:function(type){try{if(!m||!b||!b.length||!m[b[0].id]||!m[b[0].id][type])return!1;m[b[0].id][type]=[];g("Main_values_History_data",JSON.stringify(m));return!0}catch(x){return!1}},' +
+            'getSetting:function(k){try{var v=O&&O[k];if(!v)return null;return{key:k,index:typeof v.defaultValue==="number"?v.defaultValue:0,values:v.values?v.values.slice():[]}}catch(x){return null}},' +
+            'setSetting:function(k,idx){try{var v=O&&O[k];if(!v)return!1;var mx=v.values&&v.values.length?v.values.length-1:999;idx=Math.max(0,Math.min(mx,idx));v.defaultValue=idx;g(k,idx+1);' +
+            'try{LQ(k)}catch(y){}try{UC()}catch(y){}return!0}catch(x){return!1}},' +
+            'openNativeSettingsDialog:function(k){try{if(k==="blocked_codecs"){tK();return!0}if(k==="backup_sync"){TK();return!0}}catch(x){}return!1},' +
+            'getRunTimeMs:function(){try{return(new Date).getTime()-(u4||(new Date).getTime())}catch(x){return 0}},' +
+            'getControlsHtml:function(){try{return typeof oh==="string"?oh:""}catch(x){return""}},' +
+            'exitApp:function(minimize){try{bV(!minimize);return!0}catch(x){return!1}},' +
+            'getMode:function(){return $L?"vod":zT?"clip":"live"},' +
+            'isLive:function(){return!!pM},isVod:function(){return!!$L},isClip:function(){return!!zT},' +
+            'isPlaying:function(){return!!Py},isPip:function(){return!!jq},isMulti:function(){return!!eM},' +
+            'isStay:function(){try{return!!$5()}catch(x){return!1}},' +
+            'isFullscreen:function(){return!!C},' +
+            'isChatShown:function(){try{return!!XO()}catch(x){return!1}},' +
+            'isStatsShown:function(){return dq===1},' +
+            'isEndDialog:function(){try{return!!N5()}catch(x){return!1}},' +
+            'isVodStartDialog:function(){try{return!!gG()}catch(x){return!1}},' +
+            'isUserFeed:function(){try{return!!Eee()}catch(x){return!1}},' +
+            'isMultiDialog:function(){try{return!!qL()}catch(x){return!1}},' +
+            'isElementShowing:function(id){try{return!!aC(id)}catch(x){return!1}},' +
+            'getTime:function(){var c=0;try{c=h?(ZI()||0)/1e3:zT&&d1&&d1.currentTime?d1.currentTime:(ZI()||0)/1e3}catch(x){c=0}' +
+            'return{cur:c||0,dur:oM||0,buf:GO||0,jumpTo:uN||0,jumpDelta:aN||0,isJumping:!!tN,isOs:!!h}},' +
+            'togglePlay:function(m){try{iV(m)}catch(x){}},' +
+            'seekTo:function(s){try{if($L||zT){uN=Math.max(0,Math.min(oM||0,s));iG()}}catch(x){}},' +
+            'seekBy:function(d){try{var t=e.TwitchNGCore.getTime(),b=t.isJumping?t.jumpTo:t.cur;e.TwitchNGCore.seekTo(b+d)}catch(x){}},' +
+            'hasNext:function(){return!!RT},hasPrev:function(){return!!UT},' +
+            'playNext:function(){try{kD()}catch(x){}},playPrev:function(){try{AD()}catch(x){}},' +
+            'openFeed:function(){try{Nee()}catch(x){}},' +
+            'exitPlayer:function(){try{S6($L?1:0)}catch(x){}},' +
+            'hideLegacyPanel:function(){try{zO()}catch(x){}},' +
+            'showStats:function(m){try{IO(m)}catch(x){}},' +
+            'getSpeedIndex:function(){return WP},' +
+            'getQualities:function(){var arr=$L?KL:zT?ET:I&&I.qualities,idx=$L?WL:zT?DT:I&&I.qualityIndex,out=[],i,q;' +
+            'if(arr&&arr.length)for(i=0;i<arr.length;i++){q=arr[i];if(!q)continue;out.push({index:i,id:String(q.id||""),band:String(q.band||""),codec:String(q.codec||"")})}' +
+            'return{items:out,active:typeof idx==="number"?idx:0}},' +
+            'getKeys:function(){return{search:rE,channel:dE,game:uE,openLive:cE,openVod:pE,follow:mE,speed:fE,external:hE,' +
+            'rewind:_E,quality:gE,screenOff:yE,lowLatency:wE,chapters:kE,multi:AE,audio:xE,chatSide:SE,chat:CE,' +
+            'chatSettings:jE,chatSend:IE,status:VE,preview:PE,chatForceDis:ME,chatDisShared:zE,chatDelay:OE,' +
+            'chatPos:TE,chatSize:DE,chatBright:EE,chatFont:BE,audioAll:qE,audioVol100:LE,contentLang:ZE,controls:$E}},' +
+            'getControl:function(k){return j&&j[k]?j[k]:null},' +
+            'callControl:function(k,act,arg){var c=j&&j[k];if(!c)return!1;try{' +
+            'if(act==="enter"&&c.enterKey){c.enterKey();return!0}' +
+            'if(act==="up"&&c.updown){c.updown(!0);return!0}' +
+            'if(act==="down"&&c.updown){c.updown(!1);return!0}' +
+            'if(act==="set"&&typeof arg==="number"){c.defaultValue=arg;if(c.setLable)c.setLable();if(c.enterKey)c.enterKey();return!0}' +
+            '}catch(x){}return!1}' +
+            '};e.smartTwitchTV=cS' }
     ];
 }
 const NG_TITLE_FROM = '<title>SmartTV Twitch</title>';
@@ -321,12 +453,20 @@ function ngTags(a) {
     const at = ' data-name="' + htmlEsc(a.title) + '" data-variant="' + a.icon + '"' + (a.sourceUrl ? ' data-source="' + htmlEsc(a.sourceUrl) + '"' : '');
     const v = '?v=' + a.version;
     return { link: '<link rel="stylesheet" href="githubio/css/twitchng.css' + v + '">' +
-            '<link rel="stylesheet" href="githubio/css/ng-ui.css' + v + '" id="ng-ui-css"><link rel="stylesheet" href="githubio/css/ng-icons.css' + v + '" id="ng-icons-css">',
-        script: '<script src="githubio/js/twitchng.js' + v + '"' + at + '></script><script src="githubio/js/ng-ui.js' + v + '"></script>' };
+            '<link rel="stylesheet" href="githubio/css/ng-ui.css' + v + '" id="ng-ui-css">' +
+            '<link rel="stylesheet" href="githubio/css/ng-app.css' + v + '" id="ng-app-css">' +
+            '<link rel="stylesheet" href="githubio/css/ng-player.css' + v + '" id="ng-player-css">' +
+            '<link rel="stylesheet" href="githubio/css/ng-icons.css' + v + '" id="ng-icons-css">',
+        script: '<script src="githubio/js/twitchng.js' + v + '"' + at + '></script>' +
+            '<script src="githubio/js/ng-ui.js' + v + '"></script>' +
+            '<script src="githubio/js/ng-player.js' + v + '"></script>' +
+            '<script src="githubio/js/ng-browse.js' + v + '"></script>' +
+            '<script src="githubio/js/ng-settings.js' + v + '"></script>' +
+            '<script src="githubio/js/ng-shell.js' + v + '"></script>' };
 }
 function checkNgIndex(html, tags, a) {
     const nl = (html.match(NG_LINK_RE_G) || []).length, ns = (html.match(NG_TAG_RE_G) || []).length;
-    if (nl !== 3 || ns !== 2) return 'twitchng / ng-ui link + script count ' + nl + '/' + ns;
+    if (nl !== 5 || ns !== 6) return 'twitchng / ng-ui / ng-app / ng-player / ng-shell link + script count ' + nl + '/' + ns;
     const l = html.indexOf(tags.link), t = html.indexOf(tags.script), sp = html.search(SPEED_RE_G), m = html.search(MAIN_RE), d = html.indexOf('<div');
     if (l < 0 || t < 0) return 'twitchng tags differ';
     if (!(l < d)) return 'twitchng.css link is not in the head';

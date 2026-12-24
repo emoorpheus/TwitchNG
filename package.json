@@ -12,7 +12,7 @@
     "test:hygiene": "node tests/hygiene.mjs",
     "test:service": "node tests/service/run.mjs",
     "test:proxy": "node tests/proxy/run.mjs",
-    "test:engine": "node tests/app/restore-unit.mjs && node tests/app/stepup-unit.mjs && node tests/app/toast-lang-unit.mjs && node tests/app/ng-ui-unit.mjs",
+    "test:engine": "node tests/app/restore-unit.mjs && node tests/app/stepup-unit.mjs && node tests/app/toast-lang-unit.mjs && node tests/app/ng-ui-unit.mjs && node tests/app/ng-player-unit.mjs && node tests/app/ng-shell-unit.mjs",
     "test:deploy": "sh tests/deploy/run.sh",
     "build": "node build/build-app.mjs --brand twitchng --source-url https://github.com/emoorpheus/TwitchNG"
   },

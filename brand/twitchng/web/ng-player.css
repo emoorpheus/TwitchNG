@@ -1,0 +1,838 @@
+/* ng-player.css - Twitch NG self-owned cinema player OSD, drawers, Live Chat & playback dialogs.
+ * Hardware constraints:
+ *   - #scene2 stays background: transparent !important for LG webOS video punch-through
+ *   - Animate transform and opacity ONLY (zero backdrop-filter, zero oversized shadows)
+ *   - True-black OLED aesthetic, burn-in-safe dim static chrome, 1920x1080 primary + 1280x720 vh scaling
+ */
+
+/* Hardware video punch-through */
+html.ng-ui #scene2 {
+    background: transparent !important;
+}
+
+/* Hide legacy 2017 player panel visually while keeping its DOM alive for upstream data updates */
+html.ng-ui #scene2 .scene_channel_panel,
+html.ng-ui #scene2 #scene_channel_panel {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    visibility: hidden !important;
+}
+
+/* ==========================================================================
+   Root OSD Container
+   ========================================================================== */
+html.ng-ui #ng_player_osd {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    font-family: var(--ng-font, 'NG Sans', sans-serif);
+    color: var(--ng-ink, #F2F2F5);
+    transition: opacity 0.22s ease-out, visibility 0.22s ease-out;
+}
+html.ng-ui #ng_player_osd.ng-osd-open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+html.ng-ui #ng_player_osd.ng-osd-drawer-active .ng-osd-topbar,
+html.ng-ui #ng_player_osd.ng-osd-drawer-active .ng-osd-bottom {
+    opacity: 0.22;
+}
+
+/* Tall smooth gradient scrims - legible over pure white AND pure black frames */
+html.ng-ui .ng-osd-top-scrim {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 28vh;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.56) 48%, rgba(0, 0, 0, 0) 100%);
+    pointer-events: none;
+}
+html.ng-ui .ng-osd-bottom-scrim {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 44vh;
+    background: linear-gradient(0deg, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.72) 45%, rgba(0, 0, 0, 0.26) 76%, rgba(0, 0, 0, 0) 100%);
+    pointer-events: none;
+}
+
+/* ==========================================================================
+   Cinema Top Bar
+   ========================================================================== */
+html.ng-ui .ng-osd-topbar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    padding: 4.4vh 5.2vw 0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 2.5vw;
+    transition: opacity 0.2s ease-out;
+}
+html.ng-ui .ng-osd-identity {
+    display: flex;
+    align-items: center;
+    gap: 1.4vw;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+html.ng-ui .ng-osd-avatar {
+    width: 6.4vh;
+    height: 6.4vh;
+    border-radius: 50%;
+    object-fit: cover;
+    flex: 0 0 auto;
+    background: rgba(255, 255, 255, 0.08);
+    border: 0.2vh solid rgba(255, 255, 255, 0.16);
+}
+html.ng-ui .ng-osd-avatar-empty {
+    display: none;
+}
+html.ng-ui .ng-osd-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55vh;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+html.ng-ui .ng-osd-line1 {
+    display: flex;
+    align-items: center;
+    gap: 0.8vw;
+    flex-wrap: nowrap;
+    min-width: 0;
+}
+html.ng-ui .ng-osd-channel {
+    font-size: 2.7vh;
+    font-weight: 700;
+    line-height: 1.15;
+    color: #FFFFFF;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.ng-ui .ng-osd-verified {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.2vh;
+    height: 2.2vh;
+    border-radius: 50%;
+    background: var(--ng-accent, #9146FF);
+    color: #FFFFFF;
+    font-size: 1.35vh;
+    flex: 0 0 auto;
+}
+html.ng-ui .ng-osd-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35vw;
+    padding: 0.32vh 0.72vw;
+    border-radius: 999px;
+    font-size: 1.55vh;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1.1;
+    text-transform: uppercase;
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+html.ng-ui .ng-osd-pill-live {
+    background: rgba(235, 4, 0, 0.92);
+    color: #FFFFFF;
+}
+html.ng-ui .ng-osd-pill-live::before {
+    content: "";
+    width: 0.8vh;
+    height: 0.8vh;
+    border-radius: 50%;
+    background: #FFFFFF;
+    display: inline-block;
+}
+html.ng-ui .ng-osd-pill-vod {
+    background: rgba(145, 70, 255, 0.88);
+    color: #FFFFFF;
+}
+html.ng-ui .ng-osd-pill-clip {
+    background: rgba(0, 179, 179, 0.88);
+    color: #061314;
+}
+html.ng-ui .ng-osd-pill-rerun {
+    background: rgba(217, 146, 0, 0.9);
+    color: #161000;
+}
+html.ng-ui .ng-osd-pill-offline {
+    background: rgba(255, 255, 255, 0.16);
+    color: rgba(255, 255, 255, 0.86);
+}
+html.ng-ui .ng-osd-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.3vh 0.6vw;
+    border-radius: 0.6vh;
+    background: rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.92);
+    font-size: 1.5vh;
+    font-weight: 600;
+    line-height: 1.1;
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+html.ng-ui .ng-osd-chip-speed {
+    background: rgba(191, 148, 255, 0.24);
+    color: #E5D4FF;
+    border: 0.12vh solid rgba(191, 148, 255, 0.45);
+}
+html.ng-ui .ng-osd-title {
+    font-size: 2.3vh;
+    font-weight: 600;
+    line-height: 1.24;
+    color: rgba(255, 255, 255, 0.95);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.ng-ui .ng-osd-meta {
+    font-size: 1.8vh;
+    font-weight: 400;
+    line-height: 1.2;
+    color: rgba(255, 255, 255, 0.7);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Right cluster: clock & optional stats card */
+html.ng-ui .ng-osd-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 1.2vh;
+    flex: 0 0 auto;
+}
+html.ng-ui .ng-osd-clock {
+    font-size: 2.4vh;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: 0.02em;
+    color: rgba(255, 255, 255, 0.72);
+    font-variant-numeric: tabular-nums;
+}
+html.ng-ui .ng-osd-stats {
+    display: none;
+    min-width: 18vw;
+    padding: 1.2vh 1.2vw;
+    border-radius: 1.2vh;
+    background: rgba(12, 12, 16, 0.9);
+    border: 0.12vh solid rgba(255, 255, 255, 0.14);
+    font-size: 1.65vh;
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.85);
+    font-variant-numeric: tabular-nums;
+}
+html.ng-ui .ng-osd-stats.ng-osd-stats-on {
+    display: block;
+}
+html.ng-ui .ng-osd-stats-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 1.4vw;
+}
+html.ng-ui .ng-osd-stats-k {
+    color: rgba(255, 255, 255, 0.56);
+}
+html.ng-ui .ng-osd-stats-v {
+    color: #FFFFFF;
+    font-weight: 600;
+}
+
+/* ==========================================================================
+   Bottom Cluster: Timeline + Tooltip + Spacious Dock
+   ========================================================================== */
+html.ng-ui .ng-osd-bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 0 5.2vw 5.5vh;
+    display: flex;
+    flex-direction: column;
+    gap: 2.2vh;
+    transition: opacity 0.2s ease-out;
+}
+
+/* Focused label tooltip centered cleanly above dock */
+html.ng-ui .ng-osd-tooltip-row {
+    display: flex;
+    justify-content: center;
+    min-height: 3.4vh;
+    align-items: center;
+}
+html.ng-ui .ng-osd-tooltip {
+    display: inline-block;
+    padding: 0.55vh 1.2vw;
+    border-radius: 999px;
+    background: rgba(18, 18, 24, 0.9);
+    border: 0.12vh solid rgba(255, 255, 255, 0.16);
+    font-size: 1.9vh;
+    font-weight: 600;
+    line-height: 1.15;
+    color: #FFFFFF;
+    max-width: 60vw;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0;
+    transform: translateY(0.4vh);
+    transition: opacity 0.15s ease-out, transform 0.15s ease-out;
+}
+html.ng-ui .ng-osd-tooltip.ng-osd-tooltip-show {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+/* Precision Timeline */
+html.ng-ui .ng-osd-timeline-wrap {
+    display: flex;
+    align-items: center;
+    gap: 1.4vw;
+    padding: 1.1vh 0;
+    border-radius: 1.2vh;
+    position: relative;
+}
+html.ng-ui .ng-osd-timeline-wrap.ng-osd-hidden {
+    display: none;
+}
+html.ng-ui .ng-osd-time {
+    font-size: 1.95vh;
+    font-weight: 600;
+    line-height: 1;
+    color: rgba(255, 255, 255, 0.86);
+    font-variant-numeric: tabular-nums;
+    min-width: 4.8vw;
+    text-align: center;
+    flex: 0 0 auto;
+}
+html.ng-ui .ng-osd-track-hit {
+    position: relative;
+    flex: 1 1 auto;
+    height: 3.4vh;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+}
+html.ng-ui .ng-osd-track {
+    position: relative;
+    width: 100%;
+    height: 0.72vh;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.24);
+    overflow: visible;
+    transition: transform 0.14s ease-out;
+}
+html.ng-ui .ng-osd-buf {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.34);
+    width: 0%;
+}
+html.ng-ui .ng-osd-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    border-radius: 999px;
+    background: var(--ng-accent, #9146FF);
+    width: 0%;
+}
+html.ng-ui .ng-osd-thumb {
+    position: absolute;
+    top: 50%;
+    left: 0%;
+    width: 1.85vh;
+    height: 1.85vh;
+    border-radius: 50%;
+    background: #FFFFFF;
+    transform: translate(-50%, -50%) scale(0.85);
+    border: 0.26vh solid var(--ng-accent-hi, #BF94FF);
+    box-shadow: 0 0 1vh rgba(145, 70, 255, 0.55);
+    transition: transform 0.14s ease-out;
+    pointer-events: none;
+}
+/* Clamp edge visually without clipping */
+html.ng-ui .ng-osd-timeline-focused .ng-osd-track {
+    transform: scaleY(1.42);
+    background: rgba(255, 255, 255, 0.3);
+}
+html.ng-ui .ng-osd-timeline-focused .ng-osd-thumb {
+    transform: translate(-50%, -50%) scale(1.25);
+    background: #FFFFFF;
+    box-shadow: 0 0 1.6vh rgba(191, 148, 255, 0.88);
+}
+html.ng-ui .ng-osd-seek-pill {
+    position: absolute;
+    bottom: 3.6vh;
+    left: 0%;
+    transform: translateX(-50%);
+    padding: 0.5vh 0.95vw;
+    border-radius: 0.9vh;
+    background: rgba(18, 18, 24, 0.96);
+    border: 0.14vh solid rgba(191, 148, 255, 0.55);
+    color: #FFFFFF;
+    font-size: 1.8vh;
+    font-weight: 700;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.14s ease-out;
+}
+html.ng-ui .ng-osd-seek-pill.ng-osd-seek-show {
+    opacity: 1;
+}
+
+/* Action Dock */
+html.ng-ui .ng-osd-dock {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2vw;
+}
+html.ng-ui .ng-osd-dock-left,
+html.ng-ui .ng-osd-dock-right {
+    display: flex;
+    align-items: center;
+    gap: 1.15vw;
+}
+html.ng-ui .ng-osd-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55vw;
+    height: 5.4vh;
+    min-width: 5.4vh;
+    padding: 0 1.15vw;
+    border-radius: 999px;
+    border: 0.16vh solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.9);
+    font-family: var(--ng-font, 'NG Sans', sans-serif);
+    font-size: 2.05vh;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transform: scale(1);
+    transition: transform 0.14s ease-out, opacity 0.14s ease-out;
+}
+html.ng-ui .ng-osd-btn-icon-only {
+    width: 5.4vh;
+    padding: 0;
+}
+html.ng-ui .ng-osd-btn::before {
+    font-size: 2.45vh;
+    line-height: 1;
+    flex: 0 0 auto;
+}
+html.ng-ui .ng-osd-btn-hero {
+    height: 6.4vh;
+    width: 6.4vh;
+    min-width: 6.4vh;
+    padding: 0;
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.28);
+}
+html.ng-ui .ng-osd-btn-hero::before {
+    font-size: 3vh;
+}
+html.ng-ui .ng-osd-btn-active {
+    background: rgba(145, 70, 255, 0.28);
+    border-color: rgba(191, 148, 255, 0.56);
+    color: #FFFFFF;
+}
+html.ng-ui .ng-osd-btn-disabled {
+    opacity: 0.34;
+}
+html.ng-ui .ng-osd-btn-label {
+    font-size: 1.95vh;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+/* Focused dock button: unmistakable Apple TV+ / OLED Twitch purple focus */
+html.ng-ui .ng-osd-btn.ng-osd-focused {
+    background: #FFFFFF;
+    border-color: var(--ng-accent-hi, #BF94FF);
+    color: #0B0A10;
+    transform: scale(1.08);
+    box-shadow: 0 0 0 0.28vh rgba(191, 148, 255, 0.85), 0 0.8vh 2.2vh rgba(145, 70, 255, 0.42);
+    z-index: 3;
+}
+html.ng-ui .ng-osd-btn-hero.ng-osd-focused {
+    background: var(--ng-accent, #9146FF);
+    border-color: #E2CBFF;
+    color: #FFFFFF;
+    transform: scale(1.1);
+    box-shadow: 0 0 0 0.32vh #E2CBFF, 0 0.8vh 2.6vh rgba(145, 70, 255, 0.62);
+}
+
+/* ==========================================================================
+   Slide-Over Drawers (Speed, Quality, More Options) - transform/opacity ONLY
+   ========================================================================== */
+html.ng-ui .ng-osd-drawer-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.52);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease-out;
+    z-index: 910;
+}
+html.ng-ui .ng-osd-drawer-backdrop.ng-osd-drawer-open {
+    opacity: 1;
+    pointer-events: auto;
+}
+html.ng-ui .ng-osd-drawer {
+    position: absolute;
+    top: 3.4vh;
+    right: 2.6vw;
+    bottom: 3.4vh;
+    width: 31vw;
+    max-width: 600px;
+    min-width: 360px;
+    border-radius: 2vh;
+    background: #0D0C12;
+    border: 0.14vh solid rgba(255, 255, 255, 0.12);
+    padding: 3vh 1.8vw;
+    display: flex;
+    flex-direction: column;
+    gap: 1.8vh;
+    transform: translate3d(115%, 0, 0);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease-out;
+    z-index: 920;
+    overflow: hidden;
+}
+html.ng-ui .ng-osd-drawer.ng-osd-drawer-open {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+    pointer-events: auto;
+}
+html.ng-ui .ng-osd-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 1.4vh;
+    border-bottom: 0.12vh solid rgba(255, 255, 255, 0.1);
+    flex: 0 0 auto;
+}
+html.ng-ui .ng-osd-drawer-title {
+    font-size: 2.6vh;
+    font-weight: 700;
+    color: #FFFFFF;
+}
+html.ng-ui .ng-osd-drawer-sub {
+    font-size: 1.6vh;
+    font-weight: 400;
+    color: rgba(255, 255, 255, 0.56);
+    margin-top: 0.3vh;
+}
+html.ng-ui .ng-osd-drawer-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7vh;
+    overflow-y: auto;
+    padding-right: 0.2vw;
+    flex: 1 1 auto;
+}
+html.ng-ui .ng-osd-drawer-section {
+    font-size: 1.45vh;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(191, 148, 255, 0.85);
+    padding: 1.2vh 0.8vw 0.4vh;
+}
+html.ng-ui .ng-osd-drawer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1vw;
+    padding: 1.4vh 1vw;
+    border-radius: 1.2vh;
+    background: rgba(255, 255, 255, 0.04);
+    border: 0.16vh solid transparent;
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 2.05vh;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: transform 0.12s ease-out, opacity 0.12s ease-out;
+}
+html.ng-ui .ng-osd-drawer-row-left {
+    display: flex;
+    align-items: center;
+    gap: 0.85vw;
+    min-width: 0;
+}
+html.ng-ui .ng-osd-drawer-row-ico {
+    font-size: 2.2vh;
+    line-height: 1;
+    color: rgba(255, 255, 255, 0.72);
+    flex: 0 0 auto;
+}
+html.ng-ui .ng-osd-drawer-row-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.ng-ui .ng-osd-drawer-row-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5vw;
+    flex: 0 0 auto;
+    color: rgba(255, 255, 255, 0.65);
+    font-size: 1.8vh;
+    font-weight: 600;
+}
+html.ng-ui .ng-osd-drawer-pill {
+    padding: 0.35vh 0.75vw;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.09);
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 1.65vh;
+    font-weight: 600;
+}
+html.ng-ui .ng-osd-drawer-row.ng-osd-active {
+    background: rgba(145, 70, 255, 0.22);
+    border-color: rgba(191, 148, 255, 0.45);
+    color: #FFFFFF;
+}
+html.ng-ui .ng-osd-drawer-row.ng-osd-focused {
+    background: #FFFFFF;
+    color: #0B0A10;
+    border-color: var(--ng-accent-hi, #BF94FF);
+    transform: scale(1.02);
+    box-shadow: 0 0 0 0.22vh rgba(191, 148, 255, 0.85);
+}
+html.ng-ui .ng-osd-drawer-row.ng-osd-focused .ng-osd-drawer-row-ico,
+html.ng-ui .ng-osd-drawer-row.ng-osd-focused .ng-osd-drawer-row-right {
+    color: #2A1647;
+}
+html.ng-ui .ng-osd-drawer-row.ng-osd-focused .ng-osd-drawer-pill {
+    background: rgba(145, 70, 255, 0.16);
+    color: #461794;
+}
+html.ng-ui .ng-osd-drawer-foot {
+    padding-top: 1.2vh;
+    border-top: 0.1vh solid rgba(255, 255, 255, 0.08);
+    font-size: 1.55vh;
+    color: rgba(255, 255, 255, 0.48);
+    display: flex;
+    justify-content: space-between;
+    flex: 0 0 auto;
+}
+
+/* ==========================================================================
+   Speed Toast (#sttv_speed_toast) - top-center, never collides with clock
+   ========================================================================== */
+html.ng-ui #sttv_speed_toast {
+    top: 4.4vh !important;
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    background: rgba(14, 13, 20, 0.94) !important;
+    border: 0.14vh solid rgba(191, 148, 255, 0.45) !important;
+    border-radius: 999px !important;
+    padding: 0.9vh 1.6vw !important;
+    font-family: var(--ng-font, 'NG Sans', sans-serif) !important;
+    font-size: 2.05vh !important;
+    font-weight: 600 !important;
+    color: #FFFFFF !important;
+    box-shadow: 0 0.6vh 2vh rgba(0, 0, 0, 0.55) !important;
+    z-index: 980 !important;
+}
+
+/* ==========================================================================
+   Live Chat (Side-by-side & Overlay) - OLED clean, no harsh white/grey boxes
+   ========================================================================== */
+html.ng-ui #chat_container0,
+html.ng-ui #chat_container1 {
+    background: rgba(8, 8, 12, 0.88) !important;
+    border-left: 0.12vh solid rgba(255, 255, 255, 0.08) !important;
+    font-family: var(--ng-font, 'NG Sans', sans-serif) !important;
+    color: rgba(255, 255, 255, 0.92) !important;
+}
+html.ng-ui #chat_container_name0,
+html.ng-ui #chat_container_name1 {
+    background: rgba(0, 0, 0, 0.72) !important;
+    border: none !important;
+    border-bottom: 0.12vh solid rgba(255, 255, 255, 0.1) !important;
+    border-radius: 0 !important;
+    padding: 1.2vh 1vw !important;
+    font-family: var(--ng-font, 'NG Sans', sans-serif) !important;
+    font-size: 2vh !important;
+    font-weight: 700 !important;
+    color: #FFFFFF !important;
+}
+html.ng-ui .chat_line {
+    padding: 0.45vh 0.8vw !important;
+    line-height: 1.38 !important;
+    border-radius: 0.5vh !important;
+}
+html.ng-ui #chat_send {
+    background: rgba(10, 10, 14, 0.96) !important;
+    border: 0.16vh solid rgba(191, 148, 255, 0.42) !important;
+    border-radius: 1.8vh !important;
+    padding: 2vh 1.6vw !important;
+    box-shadow: 0 1.4vh 4vh rgba(0, 0, 0, 0.7) !important;
+    font-family: var(--ng-font, 'NG Sans', sans-serif) !important;
+}
+html.ng-ui .chat_input_class {
+    background: rgba(255, 255, 255, 0.07) !important;
+    border: 0.16vh solid rgba(255, 255, 255, 0.16) !important;
+    border-radius: 1vh !important;
+    color: #FFFFFF !important;
+    font-family: var(--ng-font, 'NG Sans', sans-serif) !important;
+    padding: 1vh 1vw !important;
+}
+html.ng-ui .chat_input_class:focus {
+    border-color: var(--ng-accent-hi, #BF94FF) !important;
+    outline: none !important;
+}
+html.ng-ui .button_chat {
+    background: rgba(255, 255, 255, 0.09) !important;
+    border: 0.16vh solid rgba(255, 255, 255, 0.14) !important;
+    border-radius: 999px !important;
+    color: rgba(255, 255, 255, 0.9) !important;
+    font-family: var(--ng-font, 'NG Sans', sans-serif) !important;
+    font-weight: 600 !important;
+    padding: 0.85vh 1.4vw !important;
+    transition: transform 0.12s ease-out !important;
+}
+html.ng-ui .button_chat_focused {
+    background: var(--ng-accent, #9146FF) !important;
+    border-color: #E2CBFF !important;
+    color: #FFFFFF !important;
+    transform: scale(1.04) !important;
+    box-shadow: 0 0 0 0.22vh rgba(191, 148, 255, 0.8) !important;
+}
+html.ng-ui #chat_emotes_holder {
+    background: #0D0C12 !important;
+    border: 0.14vh solid rgba(255, 255, 255, 0.14) !important;
+    border-radius: 1.4vh !important;
+}
+
+/* ==========================================================================
+   In-Player Dialogs: VOD Resume, End of Stream, Buffering Spinner, User Feed
+   (Selectors match real upstream index.html DOM)
+   ========================================================================== */
+html.ng-ui #chat_send {
+    z-index: 950 !important;
+}
+html.ng-ui #dialog_vod_start {
+    background: rgba(0, 0, 0, 0.84) !important;
+    z-index: 950 !important;
+    font-family: var(--ng-font, 'NG Sans', sans-serif) !important;
+}
+html.ng-ui #dialog_vod_text {
+    font-family: var(--ng-font, 'NG Sans', sans-serif) !important;
+    font-weight: 700 !important;
+    color: var(--ng-text, #F2F2F5) !important;
+    text-shadow: none !important;
+}
+html.ng-ui .dialog_end_icons_start {
+    display: inline-flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 1.2vh !important;
+    min-width: 18vw !important;
+    min-height: 16vh !important;
+    padding: 2.4vh 2.2vw !important;
+    margin: 0 1.2vw !important;
+    border-radius: 1.6vh !important;
+    background: rgba(255, 255, 255, 0.06) !important;
+    border: 0.16vh solid rgba(255, 255, 255, 0.14) !important;
+    color: rgba(255, 255, 255, 0.9) !important;
+    font-family: var(--ng-font, 'NG Sans', sans-serif) !important;
+    font-weight: 600 !important;
+    text-shadow: none !important;
+    transition: transform 0.14s ease-out !important;
+}
+html.ng-ui .dialog_end_icons_start i {
+    font-size: 4.8vh !important;
+    line-height: 1 !important;
+}
+html.ng-ui #dialog_end_stream {
+    background: rgba(0, 0, 0, 0.88) !important;
+    z-index: 950 !important;
+    font-family: var(--ng-font, 'NG Sans', sans-serif) !important;
+}
+html.ng-ui .dialog_end_stream_text {
+    font-family: var(--ng-font, 'NG Sans', sans-serif) !important;
+    font-weight: 700 !important;
+    font-size: 3.6vh !important;
+    color: var(--ng-text, #F2F2F5) !important;
+    text-shadow: none !important;
+    text-align: center !important;
+}
+html.ng-ui .dialog_end_icons {
+    display: inline-flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    vertical-align: top !important;
+    min-height: 20vh !important;
+    background: rgba(255, 255, 255, 0.06) !important;
+    border-radius: var(--ng-r, 1.6vh) !important;
+    border: 0.16vh solid rgba(255, 255, 255, 0.14) !important;
+    transition: transform 0.14s ease-out !important;
+    text-shadow: none !important;
+}
+html.ng-ui .dialog_end_icons i,
+html.ng-ui .dialog_end_icons .icon_end {
+    font-size: 4.8vh !important;
+    line-height: 1 !important;
+}
+html.ng-ui .dialog_end_icons_start.dialog_end_icons_focus,
+html.ng-ui .dialog_end_icons.dialog_end_icons_focus,
+html.ng-ui .dialog_end_icons_focus {
+    background: linear-gradient(135deg, rgba(145, 70, 255, 0.36), rgba(122, 47, 240, 0.22)) !important;
+    border-color: var(--ng-accent-hi, #BF94FF) !important;
+    color: #FFFFFF !important;
+    transform: scale(1.05) !important;
+    box-shadow: 0 0 0 0.28vh var(--ng-accent-hi, #BF94FF) !important;
+}
+html.ng-ui #dialog_loading_play .spinner,
+html.ng-ui #dialog_loading_play .loader {
+    border-top-color: var(--ng-accent-hi, #BF94FF) !important;
+}
+/* Style actual sliding drawers (#side_panel and #user_feed) — NEVER #scenefeed wrapper */
+html.ng-ui #side_panel {
+    background: rgba(8, 8, 12, 0.96) !important;
+    border-right: 0.12vh solid rgba(255, 255, 255, 0.1) !important;
+}
+html.ng-ui #user_feed {
+    background: rgba(8, 8, 12, 0.96) !important;
+    border-right: 0.12vh solid rgba(255, 255, 255, 0.1) !important;
+    z-index: 950 !important;
+}
+html.ng-ui #user_feed_notify {
+    background: rgba(14, 13, 20, 0.96) !important;
+    border: 0.14vh solid rgba(191, 148, 255, 0.4) !important;
+    border-radius: 1.2vh !important;
+    color: #FFFFFF !important;
+}
