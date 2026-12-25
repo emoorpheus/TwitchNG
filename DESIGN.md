@@ -1,6 +1,6 @@
 # Next-Gen UI (redesign)
 
-Status: **included in Twitch NG 2.0.0 release**, on by default on top of the OLED preset (`html.ng-ui`; no NG UI without the
+Status: **included in Twitch NG 2.0.1 release**, on by default on top of the OLED preset (`html.ng-ui`; no NG UI without the
 preset). Self-owned `#ng_app` shell (`ng-shell.js`, `ng-browse.js`, `ng-settings.js`, `ng-app.css`), shared webOS input router (`ng-input.js`), and cinema player (`ng-player.js`, `ng-player.css`). Off: explicit confirmation in Settings ("Switch to Classic Layout") or `localStorage.TWITCHNG_UI = '0'` + restart. Plan and owner decisions: `ROADMAP.md` items 1-2.
 
 Owner decisions (2026-11-05): font **Onest** (as "NG Sans"), icons **variant B: sharp corners** (Lucide, miter joins, stroke 2.5),
@@ -54,9 +54,9 @@ NG_LANG=ru_RU NG_LOCALE=ru-RU node tools/ui-lab.mjs <ipk> /tmp/lab --screens hom
 
 1. design system + live grid + side menu + header (completed)
 2. other grids: switch pills, videos / clips, categories, channel results, history (completed)
-3. player OSD, speed / quality menus, end-of-stream dialog (completed in 1.0.0 Stage 3; OSD perf optimized in 1.1.0; MutationObserver pass deduped in 1.1.1)
-4. settings, dialogs, About / What's new, sign-in
-5. chat
+3. player OSD, speed / quality menus, end-of-stream dialog (completed in 1.0.0 Stage 3; replaced by self-owned `NgPlayer` in 2.0.0)
+4. settings, dialogs, About / What's new, sign-in (completed in 2.0.0 via self-owned `NgShell` / `NgSettings`)
+5. chat (completed in 2.0.0 OLED side-by-side & overlay chat styles in `ng-player.css`)
 
 Per stage: `ui-lab` screenshots, then a TV check; text rewrites move from `ng-ui.js` into counted main.js build patches; the
 classic look stays selectable.
