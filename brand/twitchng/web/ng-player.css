@@ -31,6 +31,7 @@ html.ng-ui #ng_player_osd {
     font-family: var(--ng-font, 'NG Sans', sans-serif);
     color: var(--ng-ink, #F2F2F5);
     transition: opacity 0.22s ease-out, visibility 0.22s ease-out;
+    will-change: opacity;
 }
 html.ng-ui #ng_player_osd.ng-osd-open {
     opacity: 1;
@@ -226,20 +227,34 @@ html.ng-ui .ng-osd-clock {
     color: rgba(255, 255, 255, 0.72);
     font-variant-numeric: tabular-nums;
 }
+html.ng-ui #ng_player_stats,
 html.ng-ui .ng-osd-stats {
-    display: none;
-    min-width: 18vw;
+    position: fixed;
+    top: 10.5vh;
+    right: 5.2vw;
+    z-index: 885;
+    min-width: 19vw;
+    max-width: 28vw;
     padding: 1.2vh 1.2vw;
     border-radius: 1.2vh;
-    background: rgba(12, 12, 16, 0.9);
+    background: rgba(8, 8, 12, 0.88);
     border: 0.12vh solid rgba(255, 255, 255, 0.14);
+    font-family: var(--ng-font, 'NG Sans', sans-serif);
     font-size: 1.65vh;
     line-height: 1.45;
     color: rgba(255, 255, 255, 0.85);
     font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.16s ease-out;
+    will-change: opacity;
+    contain: layout style;
 }
+html.ng-ui #ng_player_stats.ng-osd-stats-on,
 html.ng-ui .ng-osd-stats.ng-osd-stats-on {
-    display: block;
+    opacity: 1;
+    visibility: visible;
 }
 html.ng-ui .ng-osd-stats-row {
     display: flex;
@@ -366,7 +381,6 @@ html.ng-ui .ng-osd-thumb {
     background: #FFFFFF;
     transform: translate(-50%, -50%) scale(0.85);
     border: 0.26vh solid var(--ng-accent-hi, #BF94FF);
-    box-shadow: 0 0 1vh rgba(145, 70, 255, 0.55);
     transition: transform 0.14s ease-out;
     pointer-events: none;
 }
@@ -378,7 +392,7 @@ html.ng-ui .ng-osd-timeline-focused .ng-osd-track {
 html.ng-ui .ng-osd-timeline-focused .ng-osd-thumb {
     transform: translate(-50%, -50%) scale(1.25);
     background: #FFFFFF;
-    box-shadow: 0 0 1.6vh rgba(191, 148, 255, 0.88);
+    box-shadow: 0 0 0 0.22vh rgba(191, 148, 255, 0.85);
 }
 html.ng-ui .ng-osd-seek-pill {
     position: absolute;
@@ -476,7 +490,7 @@ html.ng-ui .ng-osd-btn.ng-osd-focused {
     border-color: var(--ng-accent-hi, #BF94FF);
     color: #0B0A10;
     transform: scale(1.08);
-    box-shadow: 0 0 0 0.28vh rgba(191, 148, 255, 0.85), 0 0.8vh 2.2vh rgba(145, 70, 255, 0.42);
+    box-shadow: 0 0 0 0.28vh rgba(191, 148, 255, 0.88);
     z-index: 3;
 }
 html.ng-ui .ng-osd-btn-hero.ng-osd-focused {
@@ -484,7 +498,7 @@ html.ng-ui .ng-osd-btn-hero.ng-osd-focused {
     border-color: #E2CBFF;
     color: #FFFFFF;
     transform: scale(1.1);
-    box-shadow: 0 0 0 0.32vh #E2CBFF, 0 0.8vh 2.6vh rgba(145, 70, 255, 0.62);
+    box-shadow: 0 0 0 0.32vh #E2CBFF;
 }
 
 /* ==========================================================================
@@ -497,6 +511,7 @@ html.ng-ui .ng-osd-drawer-backdrop {
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.2s ease-out;
+    will-change: opacity;
     z-index: 910;
 }
 html.ng-ui .ng-osd-drawer-backdrop.ng-osd-drawer-open {
@@ -522,6 +537,8 @@ html.ng-ui .ng-osd-drawer {
     opacity: 0;
     pointer-events: none;
     transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease-out;
+    will-change: transform, opacity;
+    contain: layout style;
     z-index: 920;
     overflow: hidden;
 }
@@ -579,6 +596,7 @@ html.ng-ui .ng-osd-drawer-row {
     font-weight: 600;
     line-height: 1.2;
     cursor: pointer;
+    contain: layout style;
     transition: transform 0.12s ease-out, opacity 0.12s ease-out;
 }
 html.ng-ui .ng-osd-drawer-row-left {
@@ -602,7 +620,9 @@ html.ng-ui .ng-osd-drawer-row-right {
     display: inline-flex;
     align-items: center;
     gap: 0.5vw;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 52%;
     color: rgba(255, 255, 255, 0.65);
     font-size: 1.8vh;
     font-weight: 600;
@@ -614,6 +634,10 @@ html.ng-ui .ng-osd-drawer-pill {
     color: rgba(255, 255, 255, 0.9);
     font-size: 1.65vh;
     font-weight: 600;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 html.ng-ui .ng-osd-drawer-row.ng-osd-active {
     background: rgba(145, 70, 255, 0.22);
@@ -661,7 +685,7 @@ html.ng-ui #sttv_speed_toast {
     font-size: 2.05vh !important;
     font-weight: 600 !important;
     color: #FFFFFF !important;
-    box-shadow: 0 0.6vh 2vh rgba(0, 0, 0, 0.55) !important;
+    box-shadow: none !important;
     z-index: 980 !important;
 }
 
@@ -835,4 +859,163 @@ html.ng-ui #user_feed_notify {
     border: 0.14vh solid rgba(191, 148, 255, 0.4) !important;
     border-radius: 1.2vh !important;
     color: #FFFFFF !important;
+}
+
+/* ==========================================================================
+   Persistent Burn-in-Safe Mini Speed Badge (VOD / Clip != 1x when OSD hidden)
+   ========================================================================== */
+html.ng-ui #ng_mini_speed {
+    position: fixed;
+    top: 3.8vh;
+    right: 4.4vw;
+    z-index: 880;
+    padding: 0.45vh 0.9vw;
+    border-radius: 999px;
+    background: rgba(8, 8, 12, 0.72);
+    border: 0.12vh solid rgba(191, 148, 255, 0.24);
+    color: rgba(244, 244, 247, 0.62);
+    font-family: var(--ng-font, 'NG Sans', sans-serif);
+    font-size: 1.85vh;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate3d(0, -0.4vh, 0);
+    transition: opacity 0.2s ease-out, transform 0.2s ease-out;
+    will-change: transform, opacity;
+    contain: layout style;
+}
+html.ng-ui #ng_mini_speed.ng-show {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+}
+
+/* ==========================================================================
+   Channel Zap HUD Card (Ch+ / Ch- Live Switching)
+   ========================================================================== */
+html.ng-ui #ng_zap_hud {
+    position: fixed;
+    left: 5.2vw;
+    bottom: 6.2vh;
+    z-index: 940;
+    min-width: 26vw;
+    max-width: 44vw;
+    padding: 1.8vh 1.6vw;
+    border-radius: 1.8vh;
+    background: rgba(6, 6, 10, 0.92);
+    border: 0.14vh solid rgba(191, 148, 255, 0.34);
+    display: flex;
+    align-items: center;
+    gap: 1.2vw;
+    color: #FFFFFF;
+    font-family: var(--ng-font, 'NG Sans', sans-serif);
+    pointer-events: none;
+    opacity: 0;
+    transform: translate3d(-1.4vw, 0, 0);
+    transition: opacity 0.18s ease-out, transform 0.18s ease-out;
+    will-change: transform, opacity;
+    contain: layout style;
+}
+html.ng-ui #ng_zap_hud.ng-show {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+}
+html.ng-ui .ng-zap-avatar {
+    width: 6.4vh;
+    height: 6.4vh;
+    border-radius: 50%;
+    object-fit: cover;
+    background: rgba(145, 70, 255, 0.28);
+    border: 0.18vh solid rgba(191, 148, 255, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2.3vh;
+    font-weight: 800;
+    color: #FFFFFF;
+    flex: 0 0 auto;
+}
+html.ng-ui .ng-zap-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35vh;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+html.ng-ui .ng-zap-top {
+    display: flex;
+    align-items: center;
+    gap: 0.6vw;
+}
+html.ng-ui .ng-zap-dot {
+    width: 0.9vh;
+    height: 0.9vh;
+    border-radius: 50%;
+    background: #EB0400;
+    flex: 0 0 auto;
+}
+html.ng-ui .ng-zap-name {
+    font-size: 2.5vh;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.ng-ui .ng-zap-meta {
+    font-size: 1.75vh;
+    color: rgba(255, 255, 255, 0.7);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.ng-ui .ng-zap-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.45vh;
+    flex: 0 0 auto;
+}
+html.ng-ui .ng-zap-pos {
+    padding: 0.35vh 0.75vw;
+    border-radius: 999px;
+    background: rgba(145, 70, 255, 0.28);
+    border: 0.12vh solid rgba(191, 148, 255, 0.45);
+    font-size: 1.65vh;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+html.ng-ui .ng-zap-hint {
+    font-size: 1.35vh;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.46);
+    letter-spacing: 0.04em;
+}
+
+/* ==========================================================================
+   Lightweight Player Toast (Color hotkeys, remembered speed)
+   ========================================================================== */
+html.ng-ui #ng_player_toast {
+    position: fixed;
+    top: 4.4vh;
+    left: 50%;
+    z-index: 960;
+    padding: 0.85vh 1.5vw;
+    border-radius: 999px;
+    background: rgba(12, 11, 18, 0.94);
+    border: 0.14vh solid rgba(191, 148, 255, 0.42);
+    color: #FFFFFF;
+    font-family: var(--ng-font, 'NG Sans', sans-serif);
+    font-size: 1.95vh;
+    font-weight: 600;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate3d(-50%, -0.8vh, 0);
+    transition: opacity 0.18s ease-out, transform 0.18s ease-out;
+    will-change: transform, opacity;
+    contain: layout style;
+}
+html.ng-ui #ng_player_toast.ng-show {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0);
 }

@@ -29,8 +29,8 @@
         {
             id: 'appearance', ico: 'ng-ico-palette', en: 'Appearance & OLED', ru: 'Внешний вид и OLED',
             items: [
-                { key: '_ng_oled', type: 'ng-oled', en: 'OLED True-Black Theme', ru: 'OLED-тема (чистый чёрный)', descEn: 'Zero-luminance #000 canvas for LG OLED panels.', descRu: 'Чистый чёрный фон #000 для матриц LG OLED.' },
-                { key: '_ng_ui', type: 'ng-ui', en: 'Next-Gen UI Shell', ru: 'Новый интерфейс Next-Gen', descEn: 'Self-owned 10-foot UI & cinema player.', descRu: 'Собственный ТВ-интерфейс и кино-плеер.' },
+                { key: '_ng_oled', type: 'ng-oled', en: 'OLED True-Black Theme', ru: 'OLED-тема (чистый чёрный)', descEn: 'Zero-luminance #000 canvas for LG OLED panels (toggles soft Night tint).', descRu: 'Чистый чёрный фон #000 для матриц LG OLED (переключает мягкий оттенок).' },
+                { key: '_ng_classic_ui', type: 'ng-classic-ui', en: 'Switch to Classic Layout', ru: 'Классический интерфейс', descEn: 'Restart with the legacy SmartTwitchTV layout (requires confirmation).', descRu: 'Перезапустить в классическом виде (с подтверждением).' },
                 { key: 'burn_in_protection', type: 'toggle', en: 'Burn-in protection', ru: 'Защита от выгорания', descEn: 'Dim static UI elements for OLED safety.', descRu: 'Приглушать статичные элементы на OLED.' },
                 { key: 'app_animations', type: 'toggle', en: 'UI animations', ru: 'Анимации интерфейса', descEn: 'Smooth focus and drawer transitions.', descRu: 'Плавные переходы фокуса и шторок.' },
                 { key: 'hide_main_clock', type: 'toggle', en: 'Hide header clock', ru: 'Скрыть часы в шапке', descEn: 'Hide clock on browsing screens.', descRu: 'Скрывать часы на экранах обзора.' },
@@ -42,7 +42,10 @@
             id: 'player', ico: 'ng-ico-play', en: 'Player & Speed', ru: 'Плеер и скорость',
             items: [
                 { key: 'default_quality', en: 'Default quality', ru: 'Качество по умолчанию', descEn: 'Initial resolution when opening streams or VODs.', descRu: 'Стартовое разрешение при запуске видео.' },
-                { key: 'speed_adjust', type: 'toggle', en: 'Pitch-preserving speed', ru: 'Скорость с сохранением тона', descEn: 'Enable sttv-speed 0.25–2× engine in VODs.', descRu: 'Движок sttv-speed 0.25–2× в записях.' },
+                { key: 'speed_adjust', type: 'toggle', en: 'Pitch-preserving speed', ru: 'Скорость с сохранением тона', descEn: 'Enable sttv-speed 0.25–2× engine in VODs and Clips.', descRu: 'Движок sttv-speed 0.25–2× в записях и клипах.' },
+                { key: '_ng_remember_speed', type: 'ng-remember-speed', en: 'Remember VOD & Clip speed', ru: 'Запоминать скорость VOD и клипов', descEn: 'Auto-apply your last selected speed when opening a new VOD or clip.', descRu: 'Автоматически применять последнюю выбранную скорость.' },
+                { key: '_ng_seek_step', type: 'ng-seek-step', en: 'D-pad seek step', ru: 'Шаг перемотки с пульта', descEn: 'Jump interval for Left/Right timeline and Rewind/FF keys.', descRu: 'Интервал перемотки для стрелок и кнопок ◀◀ / ▶▶.' },
+                { key: '_ng_mini_speed_badge', type: 'ng-mini-speed-badge', en: 'Persistent mini speed badge', ru: 'Мини-индикатор скорости', descEn: 'Show a dimmed corner speed pill while VOD/Clip speed is not 1×.', descRu: 'Показывать приглушённую метку скорости, когда она ≠ 1×.' },
                 { key: 'restor_playback', type: 'toggle', en: 'Restore playback', ru: 'Восстанавливать плеер', descEn: 'Resume last stream/VOD on app relaunch.', descRu: 'Продолжать последнее видео после перезапуска.' },
                 { key: 'vod_dialog', en: 'VOD resume dialog', ru: 'Диалог продолжения VOD', descEn: 'Ask before resuming saved VOD position.', descRu: 'Спрашивать, продолжить ли запись с паузы.' },
                 { key: 'single_clickExit', type: 'toggle', en: 'Single-click exit player', ru: 'Выход из плеера одним нажатием', descEn: 'Close player on single Back press.', descRu: 'Закрывать плеер одним нажатием «Назад».' },
@@ -98,11 +101,36 @@
         return CATEGORIES;
     }
 
+    var SEEK_KEYS = ['auto', '10', '15', '30', '60'];
+    function seekLabels() {
+        return isRu() ? ['Авто', '10 с', '15 с', '30 с', '60 с'] : ['Auto', '10s', '15s', '30s', '60s'];
+    }
+    function lsGet(k) { try { return w.localStorage ? w.localStorage.getItem(k) : null; } catch (e) { return null; } }
+    function lsSet(k, v) { try { if (w.localStorage) { if (v === null) w.localStorage.removeItem(k); else w.localStorage.setItem(k, String(v)); } } catch (e) {} }
+
     function readItemState(item) {
         var core = w.TwitchNGCore;
         if (item.type === 'ng-oled') {
-            var oled = w.TwitchNG && w.TwitchNG.state ? !!w.TwitchNG.state().oled : true;
-            return { isToggle: true, boolVal: oled, label: oled ? tr('On', 'Вкл') : tr('Off', 'Выкл'), values: [tr('Off', 'Выкл'), tr('On', 'Вкл')], index: oled ? 1 : 0 };
+            var pure = lsGet('ng_oled_surface') !== 'soft';
+            return { isToggle: true, boolVal: pure, label: pure ? tr('Pure #000', 'Чистый #000') : tr('Soft', 'Мягкий'), values: [tr('Soft', 'Мягкий'), tr('Pure #000', 'Чистый #000')], index: pure ? 1 : 0 };
+        }
+        if (item.type === 'ng-classic-ui') {
+            return { isAction: true, label: tr('Restart', 'Перезапуск'), values: [], index: 0 };
+        }
+        if (item.type === 'ng-remember-speed') {
+            var rem = lsGet('ng_remember_speed') === '1';
+            return { isToggle: true, boolVal: rem, label: rem ? tr('On', 'Вкл') : tr('Off', 'Выкл'), values: [tr('Off', 'Выкл'), tr('On', 'Вкл')], index: rem ? 1 : 0 };
+        }
+        if (item.type === 'ng-mini-speed-badge') {
+            var mb = lsGet('ng_mini_speed_badge') !== '0';
+            return { isToggle: true, boolVal: mb, label: mb ? tr('On', 'Вкл') : tr('Off', 'Выкл'), values: [tr('Off', 'Выкл'), tr('On', 'Вкл')], index: mb ? 1 : 0 };
+        }
+        if (item.type === 'ng-seek-step') {
+            var cur = String(lsGet('ng_seek_step') || 'auto');
+            var sIdx = SEEK_KEYS.indexOf(cur);
+            if (sIdx < 0) sIdx = 0;
+            var sLbls = seekLabels();
+            return { isToggle: false, label: sLbls[sIdx], values: sLbls, index: sIdx };
         }
         if (item.type === 'ng-ui') {
             var ui = w.TwitchNG && w.TwitchNG.state ? !!w.TwitchNG.state().ui : true;
@@ -127,18 +155,63 @@
         };
     }
 
-    function activateItem(item, onOpenPicker, onRefresh) {
+    function activateItem(item, onOpenPicker, onRefresh, onConfirm) {
         var core = w.TwitchNGCore;
-        if (item.type === 'ng-oled' && w.TwitchNG) {
-            var curO = !!w.TwitchNG.state().oled;
-            w.TwitchNG.oled(curO ? false : null);
+        // Safe OLED surface toggle: never kills #ng_app or strands the user in legacy #scene1
+        if (item.type === 'ng-oled') {
+            var pure = lsGet('ng_oled_surface') !== 'soft';
+            lsSet('ng_oled_surface', pure ? 'soft' : null);
+            var root = w.document && w.document.documentElement;
+            if (root) {
+                if (pure) root.className = (root.className ? root.className + ' ' : '') + 'ng-oled-soft';
+                else root.className = (' ' + root.className + ' ').replace(' ng-oled-soft ', ' ').replace(/^\s+|\s+$/g, '');
+            }
             if (onRefresh) onRefresh();
             return;
         }
-        if (item.type === 'ng-ui' && w.TwitchNG) {
-            var curU = !!w.TwitchNG.state().ui;
-            w.TwitchNG.ui(curU ? false : null);
+        // Switching away from Next-Gen UI requires explicit confirmation + clean reload
+        if (item.type === 'ng-classic-ui' || item.type === 'ng-ui') {
+            var doSwitch = function () {
+                if (w.TwitchNG && w.TwitchNG.ui) w.TwitchNG.ui(false);
+                else lsSet('TWITCHNG_UI', '0');
+                try { if (w.location && w.location.reload) w.location.reload(); } catch (e) {}
+            };
+            if (typeof onConfirm === 'function') {
+                onConfirm({
+                    title: tr('Switch to Classic layout?', 'Перейти на классический интерфейс?'),
+                    sub: tr('The app will reload using the legacy SmartTwitchTV layout. You can restore Next-Gen UI anytime from console or reinstalling.', 'Приложение перезагрузится в классическом виде. Вернуть Next-Gen UI можно через консоль или сброс настроек.'),
+                    confirmLabel: tr('Restart', 'Перезагрузить'),
+                    onConfirm: doSwitch
+                });
+            }
+            return;
+        }
+        if (item.type === 'ng-remember-speed') {
+            lsSet('ng_remember_speed', lsGet('ng_remember_speed') === '1' ? '0' : '1');
             if (onRefresh) onRefresh();
+            return;
+        }
+        if (item.type === 'ng-mini-speed-badge') {
+            lsSet('ng_mini_speed_badge', lsGet('ng_mini_speed_badge') === '0' ? '1' : '0');
+            if (onRefresh) onRefresh();
+            return;
+        }
+        if (item.type === 'ng-seek-step') {
+            var cur = String(lsGet('ng_seek_step') || 'auto');
+            var idx0 = SEEK_KEYS.indexOf(cur);
+            if (idx0 < 0) idx0 = 0;
+            if (onOpenPicker) {
+                onOpenPicker({
+                    title: isRu() ? item.ru : item.en,
+                    sub: isRu() ? item.descRu : item.descEn,
+                    values: seekLabels(),
+                    activeIndex: idx0,
+                    onSelect: function (idx) {
+                        lsSet('ng_seek_step', SEEK_KEYS[idx] || 'auto');
+                        if (onRefresh) onRefresh();
+                    }
+                });
+            }
             return;
         }
         if (item.type === 'action') {

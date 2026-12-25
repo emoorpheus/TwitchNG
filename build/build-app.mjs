@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * build-app.mjs 1.1.1 - standalone webOS IPK: the TV web app with sttv-speed built in (optional Twitch NG app layer).
+ * build-app.mjs 2.0.0 - standalone webOS IPK: the TV web app with sttv-speed built in (optional Twitch NG app layer).
  * Base: a SmartTwitchWebOSTV checkout (webOS wrapper app + webosCompatBridge.js + the bundled web app in release/),
  * used as is except:
  *   release/index.html   + <script src="githubio/js/sttv-speed.js?v=X" data-v2b="auto"> right after the bridge tag
@@ -69,7 +69,8 @@ const NG_WEB = [['web/twitchng.js', 'githubio/js/twitchng.js'], ['web/twitchng.c
     // Lucide icons (GENERATED: tools/make-ng-icons.mjs), and the font (GENERATED: tools/make-ng-fonts.py)
     ['web/ng-ui.css', 'githubio/css/ng-ui.css'], ['web/ng-app.css', 'githubio/css/ng-app.css'],
     ['web/ng-player.css', 'githubio/css/ng-player.css'], ['web/ng-icons.css', 'githubio/css/ng-icons.css'],
-    ['web/ng-ui.js', 'githubio/js/ng-ui.js'], ['web/ng-player.js', 'githubio/js/ng-player.js'],
+    ['web/ng-ui.js', 'githubio/js/ng-ui.js'], ['web/ng-input.js', 'githubio/js/ng-input.js'],
+    ['web/ng-player.js', 'githubio/js/ng-player.js'],
     ['web/ng-browse.js', 'githubio/js/ng-browse.js'], ['web/ng-settings.js', 'githubio/js/ng-settings.js'],
     ['web/ng-shell.js', 'githubio/js/ng-shell.js'],
     ['web/fonts/ng-sans-400.woff2', 'githubio/css/fonts/ng-sans-400.woff2'], ['web/fonts/ng-sans-600.woff2', 'githubio/css/fonts/ng-sans-600.woff2'],
@@ -103,7 +104,7 @@ const NG_INDEX_DROP = [
     { what: 'Firebase + Google Analytics tags', n: 3, re: /<script\b[^>]*\bsrc\s*=\s*['"]https:\/\/www\.(?:gstatic\.com\/firebasejs|googletagmanager\.com)\/[^'"]*['"][^>]*>\s*<\/script>/gi },
     { what: 'dns-prefetch / preconnect to the original project site', n: 2, re: /<link\b[^>]*\brel\s*=\s*['"](?:dns-prefetch|preconnect)['"][^>]*\bhref\s*=\s*['"]https:\/\/fgl27\.github\.io\/?['"][^>]*>/gi }
 ];
-const NG_TAG_RE_G = /<script\b(?=[^>]*\bsrc\s*=\s*['"][^'"]*(?:twitchng|ng-ui|ng-player|ng-browse|ng-settings|ng-shell)\.js(?:\?[^'"]*)?['"])[^>]*>\s*<\/script>/gi;
+const NG_TAG_RE_G = /<script\b(?=[^>]*\bsrc\s*=\s*['"][^'"]*(?:twitchng|ng-ui|ng-input|ng-player|ng-browse|ng-settings|ng-shell)\.js(?:\?[^'"]*)?['"])[^>]*>\s*<\/script>/gi;
 const NG_LINK_RE_G = /<link\b(?=[^>]*\bhref\s*=\s*['"][^'"]*(?:twitchng|ng-ui|ng-app|ng-player|ng-icons)\.css(?:\?[^'"]*)?['"])[^>]*>/gi;
 // main.js (minified bundled web app) - exact strings, each must occur exactly `n` times; T = app name (--title)
 const NG_GATE = 'window.TwitchNG&&TwitchNG.';
@@ -216,6 +217,15 @@ function ngMain(T) {
     { what: 'ng-shell hook: Device auth code received (Ig)', n: 1,
         from: 'function Ig(e){var a,t;',
         to: 'function Ig(e){var a,t;if(200===e.status)try{var _ngd=JSON.parse(e.responseText);if(_ngd&&_ngd.user_code){if(window.TwitchNGCore)TwitchNGCore._auth={code:_ngd.user_code,uri:_ngd.verification_uri};if(window.NgShell&&NgShell.onAuthCode)NgShell.onAuthCode(_ngd.user_code,_ngd.verification_uri)}}catch(x){}' },
+    { what: 'ng-shell hook: Player exit cleanup (fO)', n: 1,
+        from: 'function fO(){',
+        to: 'function fO(){setTimeout(function(){try{if(window.NgPlayer&&NgPlayer.close)NgPlayer.close();if(window.NgShell&&NgShell.onReturnFromPlayer)NgShell.onReturnFromPlayer()}catch(x){}},0);' },
+    { what: 'ng-player hook: Stream start notification (W7)', n: 1,
+        from: 'function W7(e,a,t,i,n,o){',
+        to: 'function W7(e,a,t,i,n,o){setTimeout(function(){try{if(window.NgPlayer&&NgPlayer.onStreamStart)NgPlayer.onStreamStart(e,a)}catch(x){}},0);' },
+    { what: 'ng-shell perf: suppress hidden legacy #screens_holder remote images & twemoji when #ng_app owns the viewport', n: 1,
+        from: 'a.innerHTML=M[e].tempHtml.join("")',
+        to: 'a.innerHTML=(window.NgShell&&NgShell.isActive&&NgShell.isActive())?M[e].tempHtml.join("").replace(/src="https?:\\/\\/[^"]*"/gi,\'src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"\'):M[e].tempHtml.join("")' },
     // ---- Direct core bridge (window.TwitchNGCore) for self-owned cinema player (ng-player.js) & app shell (ng-shell.js)
     { what: 'expose window.TwitchNGCore bridge for ng-player.js and ng-shell.js', n: 1,
         from: 'Screens_PlaybackTimeSetVodDuration:uH};e.smartTwitchTV=cS',
@@ -226,32 +236,35 @@ function ngMain(T) {
             'aGame:OS,aGameVod:TS,aGameClip:DS,histLive:ES,histVod:BS,histClip:qS,blocked:NS,searchVod:GS},' +
             'isScene1Visible:function(){try{return!!Gj()}catch(x){return!1}},' +
             'isScene2Visible:function(){try{return!!Jj()}catch(x){return!1}},' +
-            'isWelcomeVisible:function(){try{return!!VC()}catch(x){return!1}},' +
-            'isNativeBlockingModal:function(){try{return!!(aC("backup_dialog")||aC("dialog_codecs")||aC("dialog_settings")||aC("yes_no_dialog")||aC("password_dialog"))}catch(x){return!1}},' +
+            'isWelcomeVisible:function(){try{var el=document.getElementById("welcome_dialog");return!!(el&&!el.classList.contains("hide")&&el.style.display!=="none")}catch(x){return!1}},' +
+            'isNativeBlockingModal:function(){try{var ids=["backup_dialog","dialog_codecs","dialog_settings","yes_no_dialog"],i,el;for(i=0;i<ids.length;i++){el=document.getElementById(ids[i]);if(el&&!el.classList.contains("hide")&&el.style.display!=="none"){var cs=window.getComputedStyle?getComputedStyle(el):null;if(!cs||(cs.display!=="none"&&cs.visibility!=="hidden"&&parseFloat(cs.opacity||"1")>0.05))return!0}}return!1}catch(x){return!1}},' +
+            'isScreenOff:function(){try{return!!o5}catch(x){return!1}},' +
+            'clearScreenOff:function(){try{s5();return!0}catch(x){return!1}},' +
+            'isChatSendVisible:function(){try{var el=document.getElementById("chat_send");return!!(el&&!el.classList.contains("hide")&&el.style.display!=="none")}catch(x){return!1}},' +
             'getScreen:function(k){var sc=M&&M[k];if(!sc)return null;var items=[],keys=[],i,p,raw=sc.DataObj||{};' +
             'for(p in raw)if(Object.prototype.hasOwnProperty.call(raw,p))keys.push(p);' +
             'keys.sort(function(a,b){var x=a.split("_"),y=b.split("_");var r=(parseInt(x[0],10)||0)-(parseInt(y[0],10)||0);return r||((parseInt(x[1],10)||0)-(parseInt(y[1],10)||0))});' +
             'for(i=0;i<keys.length;i++)if(raw[keys[i]]&&Array.isArray(raw[keys[i]]))items.push({id:keys[i],data:raw[keys[i]]});' +
             'return{key:k,loading:!!sc.loadingData,ended:!!sc.dataEnded,empty:!!sc.emptyContent,status:!!sc.status,firstRunEnd:!!sc.FirstRunEnd,' +
             'screenType:sc.screenType,lastRefresh:sc.lastRefresh||0,periodPos:sc.periodPos||2,highlight:!!sc.highlight,itemsCount:items.length,items:items}},' +
-            'loadScreen:function(k,force){try{d.Main_Go=k;var sc=M&&M[k];if(!sc)return!1;if(force||!sc.status){z9(k);return!0}if(window.NgShell&&NgShell.onData)setTimeout(function(){NgShell.onData(k)},0);return!0}catch(x){return!1}},' +
+            'loadScreen:function(k,force){try{d.Main_Go=k;var sc=M&&M[k];if(!sc)return!1;var hasItems=sc.DataObj&&Object.keys(sc.DataObj).length>0;var fresh=!force&&sc.status&&sc.lastRefresh&&((new Date).getTime()-sc.lastRefresh<90000)&&hasItems;if(force||!sc.status||(!fresh&&!hasItems)){z9(k);return!0}if(window.NgShell&&NgShell.onData)setTimeout(function(){NgShell.onData(k)},0);return!0}catch(x){return!1}},' +
             'loadMore:function(k){try{var sc=M&&M[k];if(sc&&!sc.loadingData&&!sc.dataEnded){T9(k);return!0}}catch(x){}return!1},' +
             'setPeriod:function(k,pos){try{var sc=M&&M[k];if(!sc)return!1;sc.periodPos=pos;if(k===wS)g("Clip_periodPos",pos);else if(k===yS)g("vod_periodPos",pos);z9(k);return!0}catch(x){return!1}},' +
             'setHighlight:function(k,on){try{var sc=M&&M[k];if(!sc)return!1;sc.highlight=!!on;if(k===yS)g("Vod_highlight",on?"true":"false");z9(k);return!0}catch(x){return!1}},' +
             'setSearchQuery:function(q){try{d.Search_data=String(q||"");return!0}catch(x){return!1}},' +
             'openChannel:function(info){try{if(!info)return!1;d.Main_selectedChannel=String(info.login||"");d.Main_selectedChannelDisplayname=String(info.displayName||info.login||"");' +
             'd.Main_selectedChannel_id=String(info.id||"");d.Main_selectedChannelLogo=String(info.logo||"");d.Main_selectedChannelPartner=!!info.partner;' +
-            'd.Main_Go=VS;kb();if(M&&M[PS])z9(PS);if(M&&M[MS])z9(MS);return!0}catch(x){return!1}},' +
+            'd.Main_Go=VS;kb();if(M&&M[PS])z9(PS);if(M&&M[MS])M[MS].status=!1;return!0}catch(x){return!1}},' +
             'getChannelInfo:function(){return{id:d.Main_selectedChannel_id||"",login:d.Main_selectedChannel||"",displayName:d.Main_selectedChannelDisplayname||"",' +
             'logo:d.Main_selectedChannelLogo||"",partner:!!d.Main_selectedChannelPartner,banner:typeof _b==="string"?_b:"",offlineImg:typeof hb==="string"?hb:"",' +
             'bio:typeof pb==="string"?pb:"",followers:typeof cb==="number"||typeof cb==="string"?cb:"",isFollowing:!!M_,live:db&&db.length?db[0]:null}},' +
             'toggleChannelFollow:function(){try{if(Ug()){O_=!1;T_=d.Main_selectedChannel_id;(M_?ag:Z_)();return!0}}catch(x){}return!1},' +
-            'openGame:function(id,name){try{d.Main_gameSelected_id=String(id||"");d.Main_gameSelected=String(name||"");d.Main_Go=OS;fH();if(M&&M[OS])z9(OS);if(M&&M[TS])z9(TS);if(M&&M[DS])z9(DS);return!0}catch(x){return!1}},' +
+            'openGame:function(id,name){try{d.Main_gameSelected_id=String(id||"");d.Main_gameSelected=String(name||"");d.Main_Go=OS;fH();if(M&&M[OS])z9(OS);if(M&&M[TS])M[TS].status=!1;if(M&&M[DS])M[DS].status=!1;return!0}catch(x){return!1}},' +
             'getGameFollow:function(){return!!pH},' +
             'toggleGameFollow:function(){try{if(Rg()){AH();return!0}}catch(x){}return!1},' +
             'playLive:function(data,screenName){try{if(!data)return!1;n3();s=data;I.data=data;d.Play_isHost=!1;Wj();W7("live",s[6],s[3],s[15],screenName||"Live");return!0}catch(x){return!1}},' +
             'playVod:function(data,screenName){try{if(!data)return!1;n3();s=data;d.Main_selectedChannelDisplayname=s[1];XH=s[2];I.data[3]=s[3]||"";ZH=I.data[3]?wt+ae+I.data[3]:"";KH=s[4];' +
-            'if(s[16])I.data[18]=s[16];d.Main_selectedChannel=s[6];d.ChannelVod_vodId=s[7];QH=s[9];WH=s[10];oM=parseInt(s[11],10)||0;d.Main_selectedChannel_id=s[14];d.Main_selectedChannelLogo=s[15];' +
+            'if(s[16])I.data[18]=s[16];d.Main_selectedChannel=s[6];d.ChannelVod_vodId=s[7];QH=s[9];WH=s[10];oM=parseInt(s[11],10)||0;d.Main_selectedChannel_id=s[14];d.Main_selectedChannelLogo=(s[15]&&String(s[15]).indexOf("http")===0)?s[15]:"";' +
             'e3();W7("vod",s[6],s[3],s[9],screenName||"Vod");return!0}catch(x){return!1}},' +
             'playClip:function(data,screenName){try{if(!data)return!1;n3();RH=(s=data)[0];oM=parseInt(s[1],10)||0;d.Main_selectedChannel_id=s[2];I.data[3]=s[3]||"";LH=I.data[3]?ae+I.data[3]:"";' +
             'if(s[18]){YH=s[18];I.data[18]=YH}d.Main_selectedChannelDisplayname=s[4];d.Main_selectedChannelLogo=s[5];HH=s[7];d.Main_selectedChannel=s[6];d.ChannelVod_vodId=s[8];' +
@@ -294,8 +307,20 @@ function ngMain(T) {
             'seekBy:function(d){try{var t=e.TwitchNGCore.getTime(),b=t.isJumping?t.jumpTo:t.cur;e.TwitchNGCore.seekTo(b+d)}catch(x){}},' +
             'hasNext:function(){return!!RT},hasPrev:function(){return!!UT},' +
             'playNext:function(){try{kD()}catch(x){}},playPrev:function(){try{AD()}catch(x){}},' +
+            'getCurrentLiveId:function(){try{return I&&I.data?String(I.data[6]||I.data[14]||""):""}catch(x){return""}},' +
+            'getZapList:function(){try{var sc=(Rg()&&M&&M[kS]&&M[kS].DataObj)?M[kS]:(M&&M[_S]?M[_S]:null);if(!sc||!sc.DataObj)return[];' +
+            'var keys=[],p,i,out=[],raw=sc.DataObj,d0;for(p in raw)if(Object.prototype.hasOwnProperty.call(raw,p))keys.push(p);' +
+            'keys.sort(function(a,b){var x=a.split("_"),y=b.split("_");var r=(parseInt(x[0],10)||0)-(parseInt(y[0],10)||0);return r||((parseInt(x[1],10)||0)-(parseInt(y[1],10)||0))});' +
+            'for(i=0;i<keys.length;i++){d0=raw[keys[i]];if(!Array.isArray(d0)||!d0[6])continue;' +
+            'out.push({id:String(d0[14]||d0[6]),login:String(d0[6]),channel:String(d0[1]||d0[6]),game:String(d0[3]||""),viewers:String(d0[4]||""),avatar:String(d0[10]||""),raw:d0});}' +
+            'if(!out.length&&sc!==M[_S]&&M&&M[_S]&&M[_S].DataObj){raw=M[_S].DataObj;keys=[];for(p in raw)if(Object.prototype.hasOwnProperty.call(raw,p))keys.push(p);' +
+            'keys.sort(function(a,b){var x=a.split("_"),y=b.split("_");var r=(parseInt(x[0],10)||0)-(parseInt(y[0],10)||0);return r||((parseInt(x[1],10)||0)-(parseInt(y[1],10)||0))});' +
+            'for(i=0;i<keys.length;i++){d0=raw[keys[i]];if(!Array.isArray(d0)||!d0[6])continue;' +
+            'out.push({id:String(d0[14]||d0[6]),login:String(d0[6]),channel:String(d0[1]||d0[6]),game:String(d0[3]||""),viewers:String(d0[4]||""),avatar:String(d0[10]||""),raw:d0});}}' +
+            'return out}catch(x){return[]}},' +
+            'zapLive:function(data){try{if(!data)return!1;try{CO();QO();I6()}catch(y){}pM=!1;s=data;I.data=data;d.Play_isHost=!1;EM();W7("live",s[6],s[3],s[15],"Zap");return!0}catch(x){return!1}},' +
             'openFeed:function(){try{Nee()}catch(x){}},' +
-            'exitPlayer:function(){try{S6($L?1:0)}catch(x){}},' +
+            'exitPlayer:function(){try{if(zT){fD();return!0}if($L){CO();QO();CG();EN();return!0}if(eM){j[AE].enterKey();return!0}if(jq){mT();return!0}CO();QO();I6();pO();return!0}catch(x){return!1}},' +
             'hideLegacyPanel:function(){try{zO()}catch(x){}},' +
             'showStats:function(m){try{IO(m)}catch(x){}},' +
             'getSpeedIndex:function(){return WP},' +
@@ -307,11 +332,11 @@ function ngMain(T) {
             'chatSettings:jE,chatSend:IE,status:VE,preview:PE,chatForceDis:ME,chatDisShared:zE,chatDelay:OE,' +
             'chatPos:TE,chatSize:DE,chatBright:EE,chatFont:BE,audioAll:qE,audioVol100:LE,contentLang:ZE,controls:$E}},' +
             'getControl:function(k){return j&&j[k]?j[k]:null},' +
-            'callControl:function(k,act,arg){var c=j&&j[k];if(!c)return!1;try{' +
-            'if(act==="enter"&&c.enterKey){c.enterKey();return!0}' +
-            'if(act==="up"&&c.updown){c.updown(!0);return!0}' +
-            'if(act==="down"&&c.updown){c.updown(!1);return!0}' +
-            'if(act==="set"&&typeof arg==="number"){c.defaultValue=arg;if(c.setLable)c.setLable();if(c.enterKey)c.enterKey();return!0}' +
+            'callControl:function(k,act,arg){var c=j&&j[k];if(!c)return!1;var m=$L?2:zT?3:1;try{' +
+            'if(act==="enter"&&c.enterKey){c.enterKey(m);return!0}' +
+            'if(act==="up"&&c.updown){c.updown(1,m);return!0}' +
+            'if(act==="down"&&c.updown){c.updown(-1,m);return!0}' +
+            'if(act==="set"&&typeof arg==="number"){if(k===gE){if(m===1)I.qualityIndex=arg;else if(m===2)WL=arg;else if(m===3)DT=arg}c.defaultValue=arg;if(c.setLabel)c.setLabel();if(c.setLable)c.setLable();if(c.enterKey)c.enterKey(m);return!0}' +
             '}catch(x){}return!1}' +
             '};e.smartTwitchTV=cS' }
     ];
@@ -459,6 +484,7 @@ function ngTags(a) {
             '<link rel="stylesheet" href="githubio/css/ng-icons.css' + v + '" id="ng-icons-css">',
         script: '<script src="githubio/js/twitchng.js' + v + '"' + at + '></script>' +
             '<script src="githubio/js/ng-ui.js' + v + '"></script>' +
+            '<script src="githubio/js/ng-input.js' + v + '"></script>' +
             '<script src="githubio/js/ng-player.js' + v + '"></script>' +
             '<script src="githubio/js/ng-browse.js' + v + '"></script>' +
             '<script src="githubio/js/ng-settings.js' + v + '"></script>' +
@@ -466,7 +492,7 @@ function ngTags(a) {
 }
 function checkNgIndex(html, tags, a) {
     const nl = (html.match(NG_LINK_RE_G) || []).length, ns = (html.match(NG_TAG_RE_G) || []).length;
-    if (nl !== 5 || ns !== 6) return 'twitchng / ng-ui / ng-app / ng-player / ng-shell link + script count ' + nl + '/' + ns;
+    if (nl !== 5 || ns !== 7) return 'twitchng / ng-ui / ng-app / ng-input / ng-player / ng-shell link + script count ' + nl + '/' + ns;
     const l = html.indexOf(tags.link), t = html.indexOf(tags.script), sp = html.search(SPEED_RE_G), m = html.search(MAIN_RE), d = html.indexOf('<div');
     if (l < 0 || t < 0) return 'twitchng tags differ';
     if (!(l < d)) return 'twitchng.css link is not in the head';

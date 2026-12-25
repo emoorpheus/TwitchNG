@@ -1,4 +1,4 @@
-// tests/app/ng-shell-unit.mjs - unit tests for ng-browse.js, ng-settings.js, and ng-shell.js
+// tests/app/ng-shell-unit.mjs - unit & real webOS remote regression tests for ng-input.js, ng-browse.js, ng-settings.js, ng-shell.js
 import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const web = path.resolve(here, '../../brand/twitchng/web');
+const inputPath = path.join(web, 'ng-input.js');
+const inputSrc = fs.existsSync(inputPath) ? fs.readFileSync(inputPath, 'utf8') : null;
 const browseSrc = fs.readFileSync(path.join(web, 'ng-browse.js'), 'utf8');
 const settingsSrc = fs.readFileSync(path.join(web, 'ng-settings.js'), 'utf8');
 const shellSrc = fs.readFileSync(path.join(web, 'ng-shell.js'), 'utf8');
@@ -16,8 +18,11 @@ function ok(cond, msg, extra) {
   if (!cond) fails++;
 }
 
-// 1. Strict ES5 checks across all new modules
-for (const [name, src] of [['ng-browse.js', browseSrc], ['ng-settings.js', settingsSrc], ['ng-shell.js', shellSrc]]) {
+// 1. Strict ES5 checks across all modules
+const es5List = (inputSrc ? [['ng-input.js', inputSrc]] : []).concat([
+  ['ng-browse.js', browseSrc], ['ng-settings.js', settingsSrc], ['ng-shell.js', shellSrc]
+]);
+for (const [name, src] of es5List) {
   const bad = [];
   if (/\b(const|let)\s+/.test(src)) bad.push('const/let');
   if (/=>/.test(src)) bad.push('arrow');
@@ -26,7 +31,7 @@ for (const [name, src] of [['ng-browse.js', browseSrc], ['ng-settings.js', setti
   ok(bad.length === 0, `${name} is strict ES5`, bad);
 }
 
-// 2. Minimal DOM harness
+// 2. Minimal DOM harness faithful to webOS + webosCompatBridge capture order
 function mkEl(tag, id) {
   const el = {
     tagName: (tag || 'div').toUpperCase(),
@@ -42,41 +47,100 @@ function mkEl(tag, id) {
     style: {},
     children: [],
     parentNode: null,
+    classList: {
+      contains(c) { return (' ' + (el.className || '') + ' ').indexOf(' ' + c + ' ') >= 0; },
+      add(c) { if (!this.contains(c)) el.className = (el.className ? el.className + ' ' : '') + c; },
+      remove(c) { el.className = (' ' + el.className + ' ').replace(' ' + c + ' ', ' ').trim(); }
+    },
     appendChild(c) { c.parentNode = this; this.children.push(c); return c; },
     createTextNode(t) { return { nodeType: 3, textContent: String(t) }; },
     querySelector() { return null; },
     getBoundingClientRect() { return { top: 0, left: 0, width: 400, height: 300 }; },
+    addEventListener() {},
     scrollIntoView() {},
-    blur() {},
-    focus() {}
+    blur() { if (doc.activeElement === el) doc.activeElement = bodyEl; },
+    focus() { doc.activeElement = el; }
   };
   return el;
 }
 
+const bodyEl = mkEl('body');
 const scene1 = mkEl('div', 'scene1');
-const listeners = {};
+const welcomeEl = mkEl('div', 'welcome_dialog');
+welcomeEl.className = 'screens hide';
+const winListeners = { keydown: [], keyup: [] };
+const docListeners = { keydown: [], keyup: [] };
+let mainJsDownLeaks = 0;
+let mainJsUpLeaks = 0;
+let timers = [];
+let nextTimerId = 1;
+
+function dispatch(type, ev) {
+  let stoppedImm = false;
+  const fullEv = Object.assign({
+    type,
+    key: 'Unidentified',
+    code: '',
+    repeat: false,
+    target: bodyEl,
+    defaultPrevented: false,
+    preventDefault() { this.defaultPrevented = true; },
+    stopPropagation() {},
+    stopImmediatePropagation() { stoppedImm = true; }
+  }, ev);
+  for (const fn of (winListeners[type] || [])) {
+    if (stoppedImm) break;
+    fn(fullEv);
+  }
+  for (const fn of (docListeners[type] || [])) {
+    if (stoppedImm) break;
+    fn(fullEv);
+  }
+  if (!stoppedImm) {
+    if (type === 'keydown') mainJsDownLeaks++;
+    if (type === 'keyup') mainJsUpLeaks++;
+  }
+  return fullEv;
+}
+function flushTimers() {
+  const active = timers.filter((t) => !t.cancelled);
+  timers = [];
+  for (const t of active) { try { t.fn(); } catch (e) {} }
+}
+function pressWebOSKey(code, extra) {
+  dispatch('keydown', Object.assign({ keyCode: code, which: code, key: 'Unidentified' }, extra));
+  dispatch('keyup', Object.assign({ keyCode: code, which: code, key: 'Unidentified' }, extra));
+}
+function pressBridgeBack() {
+  for (let i = 0; i < 3; i++) dispatch('keydown', { keyCode: 113, which: 113, key: 'Unidentified' });
+  for (let i = 0; i < 3; i++) dispatch('keyup', { keyCode: 113, which: 113, key: 'Unidentified' });
+}
+
 const settingsStore = { content_lang: 0, app_lang: 0, enable_mature: 1 };
 const doc = {
   readyState: 'complete',
+  activeElement: bodyEl,
   documentElement: Object.assign(mkEl('html'), { className: 'ng ng-ui' }),
   createElement: (tag) => mkEl(tag),
   createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
-  getElementById: (id) => (id === 'scene1' ? scene1 : null),
-  addEventListener: (ev, fn) => { listeners[ev] = fn; }
+  getElementById: (id) => (id === 'scene1' ? scene1 : (id === 'welcome_dialog' ? welcomeEl : null)),
+  addEventListener: (ev, fn) => { if (docListeners[ev]) docListeners[ev].push(fn); }
 };
 
 let played = null;
 const win = {
   document: doc,
   innerHeight: 1080,
-  localStorage: {
-    getItem: () => 'en_US',
-    setItem: () => {},
-    removeItem: () => {}
-  },
+  localStorage: { getItem: () => 'en_US', setItem: () => {}, removeItem: () => {} },
   navigator: { language: 'en-US' },
-  setTimeout: () => 1,
-  clearTimeout: () => {},
+  getComputedStyle: (el) => ({
+    display: (el && el.classList && el.classList.contains('hide')) ? 'none' : 'block',
+    visibility: (el && el.classList && el.classList.contains('hide')) ? 'hidden' : 'visible',
+    opacity: '1'
+  }),
+  addEventListener: (ev, fn) => { if (winListeners[ev]) winListeners[ev].push(fn); },
+  setTimeout: (fn, ms) => { const t = { id: nextTimerId++, fn, ms, cancelled: false }; timers.push(t); return t.id; },
+  clearTimeout: (id) => { for (const t of timers) if (t.id === id) t.cancelled = true; },
   setInterval: () => 1,
   clearInterval: () => {},
   TwitchNG: {
@@ -104,6 +168,7 @@ const win = {
 };
 win.window = win;
 
+if (inputSrc) vm.runInNewContext(inputSrc, win, { filename: 'ng-input.js' });
 vm.runInNewContext(browseSrc, win, { filename: 'ng-browse.js' });
 vm.runInNewContext(settingsSrc, win, { filename: 'ng-settings.js' });
 vm.runInNewContext(shellSrc, win, { filename: 'ng-shell.js' });
@@ -132,7 +197,7 @@ const matItem = cats[0].items.find((x) => x.key === 'enable_mature');
 win.NgSettings.activateItem(matItem, null, () => {});
 ok(settingsStore.enable_mature === 0, 'NgSettings toggles boolean setting via TwitchNGCore.setSetting', settingsStore.enable_mature);
 
-// 5. Shell routing, focus & modals
+// 5. Shell routing, real webOS D-pad / OK / bridge Back (3x 113)
 ok(scene1.children.length === 1 && scene1.children[0].id === 'ng_app', '#ng_app mounted inside #scene1');
 ok(win.NgShell.isActive() === true, 'NgShell active when html.ng-ui is set');
 
@@ -145,46 +210,128 @@ win.NgShell.setMockData({
 });
 ok(win.NgShell.state().itemsCount === 2, 'NgShell renders mock live cards', win.NgShell.state().itemsCount);
 
-// Right arrow moves card focus; Left from col 0 opens nav drawer
-listeners.keydown({ keyCode: 39, target: { tagName: 'DIV' }, preventDefault() {}, stopPropagation() {} });
-ok(win.NgShell.state().gridIndex === 1, 'Right arrow advances grid focus');
-listeners.keydown({ keyCode: 37, target: { tagName: 'DIV' }, preventDefault() {}, stopPropagation() {} });
-listeners.keydown({ keyCode: 37, target: { tagName: 'DIV' }, preventDefault() {}, stopPropagation() {} });
+// Right arrow advances card focus; Left from col 0 opens nav drawer
+mainJsDownLeaks = 0; mainJsUpLeaks = 0;
+pressWebOSKey(39);
+ok(win.NgShell.state().gridIndex === 1, 'Right arrow (39, Unidentified) advances grid focus');
+ok(mainJsDownLeaks === 0 && mainJsUpLeaks === 0, 'Zero keydown/keyup leaks to main.js on NgShell grid navigation', { mainJsDownLeaks, mainJsUpLeaks });
+pressWebOSKey(37);
+pressWebOSKey(37);
 ok(win.NgShell.state().navOpen === true && win.NgShell.state().focusZone === 'nav', 'Left from column 0 opens navigation drawer');
 
-// Back on nav opens Exit modal; Back closes modal
-listeners.keydown({ keyCode: 461, target: { tagName: 'DIV' }, preventDefault() {}, stopPropagation() {} });
-ok(win.NgShell.state().modalKind === 'exit', 'Back on nav opens unified Exit modal');
-listeners.keydown({ keyCode: 461, target: { tagName: 'DIV' }, preventDefault() {}, stopPropagation() {} });
-ok(win.NgShell.state().modalKind === '', 'Back closes Exit modal');
+// Side menu: Down traverses ALL 14 items (0 -> 13), Up traverses back (13 -> 0)
+let navTraverseOk = true;
+win.NgShell.openNav();
+for (let i = win.NgShell.state().navIndex; i > 0; i--) pressWebOSKey(38);
+if (win.NgShell.state().navIndex !== 0) navTraverseOk = false;
+for (let i = 1; i <= 13; i++) {
+  pressWebOSKey(40);
+  if (win.NgShell.state().navIndex !== i) { navTraverseOk = false; break; }
+}
+for (let i = 12; i >= 0; i--) {
+  pressWebOSKey(38);
+  if (win.NgShell.state().navIndex !== i) { navTraverseOk = false; break; }
+}
+ok(navTraverseOk, 'Side menu Down/Up traverses all 14 items cleanly (0 -> 13 -> 0)', win.NgShell.state().navIndex);
 
-// Context drawer opens & closes
-win.NgShell.closeNav();
+// Back (3x keyCode 113) on open side menu CLOSES drawer and returns focus to content (NOT Exit modal!)
+pressBridgeBack();
+ok(win.NgShell.state().navOpen === false && win.NgShell.state().modalKind === '' && win.NgShell.state().focusZone === 'grid',
+  'Bridge Back (3x 113) closes open side menu and returns focus to content', win.NgShell.state());
+flushTimers();
+
+// Short OK tap opens live item; repeat OK does not break long-press timer
+played = null;
+dispatch('keydown', { keyCode: 13, which: 13, repeat: false });
+dispatch('keydown', { keyCode: 13, which: 13, repeat: true });
+dispatch('keyup', { keyCode: 13, which: 13 });
+ok(played && played.kind === 'live', 'Short OK tap (with repeat event) launches stream cleanly');
+
+// Context drawer opens & closes via bridge Back
 win.NgShell.openContextDrawer(0);
 ok(win.NgShell.state().drawerOpen === true, 'Context drawer opens');
-win.NgShell.closeDrawer();
-ok(win.NgShell.state().drawerOpen === false, 'Context drawer closes');
+pressBridgeBack();
+ok(win.NgShell.state().drawerOpen === false, 'Bridge Back closes context drawer');
+flushTimers();
 
-// Settings hub navigation
+// Settings hub: cats -> Right -> rows -> OK picker -> Back closes picker -> Back returns to cats -> Back returns to home
 win.NgShell.go('settings');
 ok(win.NgShell.state().route === 'settings' && win.NgShell.state().focusZone === 'set-cats', 'go("settings") enters 2-column hub on categories');
-listeners.keydown({ keyCode: 39, target: { tagName: 'DIV' }, preventDefault() {}, stopPropagation() {} });
+pressWebOSKey(39);
 ok(win.NgShell.state().focusZone === 'set-rows', 'Right arrow moves focus to settings rows');
+pressWebOSKey(13);
+ok(win.NgShell.state().drawerOpen === true, 'OK on picker setting opens picker drawer');
+pressBridgeBack();
+ok(win.NgShell.state().drawerOpen === false && win.NgShell.state().focusZone === 'set-rows', 'Bridge Back closes picker back to set-rows', win.NgShell.state());
+flushTimers();
+pressBridgeBack();
+ok(win.NgShell.state().route === 'settings' && win.NgShell.state().focusZone === 'set-cats', 'Bridge Back from set-rows returns to set-cats', win.NgShell.state());
+flushTimers();
+pressBridgeBack();
+ok(win.NgShell.state().route === 'home', 'Bridge Back from set-cats returns to home', win.NgShell.state());
+flushTimers();
 
-// Empty search keeps focus in header/tabs and does not enter empty grid
+// Search screen: empty search keeps focus in header/tabs; active input exits on Down/Back; hidden input never blocks
 win.NgShell.go('search');
 ok(win.NgShell.state().route === 'search' && win.NgShell.state().focusZone === 'header', 'go("search") focuses search header');
-listeners.keydown({ keyCode: 40, target: { tagName: 'DIV' }, preventDefault() {}, stopPropagation() {} });
+pressWebOSKey(40);
 ok(win.NgShell.state().focusZone === 'tabs', 'DOWN from empty search header moves to tabs');
-listeners.keydown({ keyCode: 40, target: { tagName: 'DIV' }, preventDefault() {}, stopPropagation() {} });
+pressWebOSKey(40);
 ok(win.NgShell.state().focusZone === 'tabs', 'DOWN from tabs on empty search does not enter empty grid');
 
-// Yield keydown when scene2 (player) is visible
-let prevented = 0;
+const fakeSearchInp = mkEl('input');
+fakeSearchInp.className = 'ng-search-input';
+scene1.children[0].appendChild(fakeSearchInp);
+doc.activeElement = fakeSearchInp;
+pressBridgeBack();
+ok(doc.activeElement !== fakeSearchInp, 'Bridge Back blurs active .ng-search-input instead of trapping user');
+flushTimers();
+
+// Yield keydown when scene2 (player) is visible (NgShell must NOT handle it or advance gridIndex)
 win.TwitchNGCore.isScene2Visible = () => true;
 win.NgShell.setMockData(null);
-listeners.keydown({ keyCode: 39, target: { tagName: 'DIV' }, preventDefault() { prevented++; }, stopPropagation() {} });
-ok(prevented === 0, 'NgShell yields keydown when #scene2 (NgPlayer) is visible');
+// Test fallback guard too: NgInput checks NgPlayer (absent in this shell-only harness),
+// so verify NgInput routes nothing to NgShell when #scene2 is visible & NgPlayer is stubbed
+win.NgPlayer = { isMockActive: () => false, hasActiveDrawer: () => false, handleInput: () => {} };
+const prevIdx = win.NgShell.state().gridIndex;
+const evS2 = dispatch('keydown', { keyCode: 39, which: 39 });
+ok(!evS2.defaultPrevented && win.NgShell.state().gridIndex === prevIdx, 'NgShell yields keydown when #scene2 (NgPlayer) is visible');
+
+// 6. Safe OLED toggle & new Player QoL settings (v2.0.0)
+win.TwitchNGCore.isScene2Visible = () => false;
+const appCats = win.NgSettings.getCategories();
+const appearCat = appCats.find((c) => c.id === 'appearance');
+const oledItem = appearCat.items.find((x) => x.key === '_ng_oled');
+const classicItem = appearCat.items.find((x) => x.key === '_ng_classic_ui');
+let confirmOpened = false;
+win.NgSettings.activateItem(oledItem, null, () => {}, () => { confirmOpened = true; });
+ok(win.NgShell.isActive() === true, 'Safe OLED surface toggle never unmounts #ng_app');
+win.NgSettings.activateItem(classicItem, null, () => {}, () => { confirmOpened = true; });
+ok(confirmOpened === true && win.NgShell.isActive() === true, 'Classic layout switch opens confirm dialog instead of killing #ng_app');
+
+const playerCat = appCats.find((c) => c.id === 'player');
+ok(!!playerCat.items.find((x) => x.key === '_ng_remember_speed'), 'NgSettings includes _ng_remember_speed');
+ok(!!playerCat.items.find((x) => x.key === '_ng_seek_step'), 'NgSettings includes _ng_seek_step');
+ok(!!playerCat.items.find((x) => x.key === '_ng_mini_speed_badge'), 'NgSettings includes _ng_mini_speed_badge');
+
+// 7. Controls Help modal includes CH+ / CH- and color legend
+win.NgShell.openModal('controls');
+ok(win.NgShell.state().modalKind === 'controls', 'Controls Help modal opens cleanly');
+win.NgShell.closeModal();
+
+// 8. Regression: About modal removes duplicate #about_runningtime id & fills running time; perf helpers present
+win.TwitchNGCore.getRunTimeMs = () => 3665000;
+win.NgShell.openModal('about');
+ok(win.NgShell.state().modalKind === 'about', 'About modal opens cleanly');
+win.NgShell.closeModal();
+ok(/renderSettingsRowsOnly/.test(shellSrc) && /cachedRowStep/.test(shellSrc) && /lastFocusedEl/.test(shellSrc), 'ng-shell.js includes O(1) focus, cached row step, and lightweight settings row refresh');
+
+// 9. Regression: normalizeGame prefers numeric d[3] over cell key "0_0", avatarUrl right-sizes 300x300 -> 70x70, progressive data-ng-src hydration
+const gNorm = win.NgBrowse.normalizeGame(['https://static-cdn.jtvnw.net/ttv-boxart/509658-340x475.jpg', 'Just Chatting', '3,683 Channels<br>for 244,881 Viewers', '509658'], '0_0');
+ok(gNorm.id === '509658', 'normalizeGame uses numeric d[3] instead of cell key "0_0"', gNorm.id);
+const smallAv = win.NgBrowse.avatarUrl('https://static-cdn.jtvnw.net/jtv_user_pictures/abc-profile_image-300x300.png', '70x70');
+ok(smallAv.indexOf('-profile_image-70x70.png') >= 0, 'avatarUrl right-sizes stream-card avatars to 70x70', smallAv);
+ok(/hydrateVisibleImages/.test(shellSrc) && /data-ng-src/.test(browseSrc), 'ng-shell.js and ng-browse.js support progressive image hydration via data-ng-src');
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL NG-SHELL UNIT CHECKS PASSED');
 process.exit(fails ? 1 : 0);

@@ -1,5 +1,5 @@
 /*
- * ng-app.css 1.1.1 - Twitch NG self-owned 10-foot non-player UI (#ng_app inside #scene1).
+ * ng-app.css 2.0.0 - Twitch NG self-owned 10-foot non-player UI (#ng_app inside #scene1).
  * Shares exact tokens, Onest (NG Sans) typography, sharp Lucide icons, and GPU-only transitions
  * (transform & opacity ONLY, zero backdrop-filter, zero oversized shadows) with ng-player.css.
  *
@@ -19,6 +19,7 @@ html:not(.ng-shell-ready) #ng_app {
 html.ng-ui.ng-shell-ready #topbar,
 html.ng-ui.ng-shell-ready #screens_holder,
 html.ng-ui.ng-shell-ready #side_panel_new_holder,
+html.ng-ui.ng-shell-ready #side_panel_movel,
 html.ng-ui.ng-shell-ready #settings_holder,
 html.ng-ui.ng-shell-ready #search_scroll,
 html.ng-ui.ng-shell-ready #add_user_scroll,
@@ -37,6 +38,8 @@ html.ng-ui.ng-shell-ready #dialog_controls {
     opacity: 0 !important;
     pointer-events: none !important;
     visibility: hidden !important;
+    content-visibility: hidden !important;
+    contain: layout paint style !important;
 }
 
 /* Keep intro welcome & native utility modals cleanly above #ng_app */
@@ -78,6 +81,7 @@ html.ng-ui .ng-nav-scrim {
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.2s ease-out;
+    will-change: opacity;
 }
 html.ng-ui .ng-nav-scrim.ng-open {
     opacity: 1;
@@ -98,7 +102,7 @@ html.ng-ui .ng-nav {
     background: rgba(0, 0, 0, 0.94);
     border-right: 1px solid rgba(255, 255, 255, 0.07);
     overflow: hidden;
-    transition: width 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    contain: layout style;
 }
 html.ng-ui .ng-nav.ng-open {
     width: 22vw;
@@ -354,6 +358,7 @@ html.ng-ui .ng-pill {
     line-height: 1;
     white-space: nowrap;
     cursor: pointer;
+    contain: layout style;
     transition: transform 0.12s ease-out;
 }
 html.ng-ui .ng-pill.ng-active {
@@ -390,6 +395,7 @@ html.ng-ui .ng-btn {
     line-height: 1;
     white-space: nowrap;
     cursor: pointer;
+    contain: layout style;
     transition: transform 0.12s ease-out;
 }
 html.ng-ui .ng-btn-primary {
@@ -422,9 +428,16 @@ html.ng-ui .ng-body {
     overflow: hidden;
     padding: 1.6vh 4.2vw 3.2vh 2.8vw;
 }
-html.ng-ui .ng-body.ng-body-grid {
-    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 89%, rgba(0, 0, 0, 0) 100%);
-    mask-image: linear-gradient(180deg, #000 0%, #000 89%, rgba(0, 0, 0, 0) 100%);
+html.ng-ui .ng-body.ng-body-grid::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 9vh;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, #000000 100%);
+    pointer-events: none;
+    z-index: 4;
 }
 html.ng-ui .ng-grid-track {
     display: grid;
@@ -448,6 +461,7 @@ html.ng-ui .ng-card {
     transform: scale(1);
     transform-origin: center 40%;
     transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+    contain: layout style;
     min-width: 0;
 }
 html.ng-ui .ng-card.ng-focused {
@@ -465,7 +479,7 @@ html.ng-ui .ng-card-media {
 }
 html.ng-ui .ng-card.ng-focused .ng-card-media {
     border-color: var(--ng-accent-2, #BF94FF);
-    box-shadow: 0 0 0 0.24vh var(--ng-accent-2, #BF94FF), 0 0.6vh 1.8vh rgba(145, 70, 255, 0.34);
+    box-shadow: 0 0 0 0.28vh var(--ng-accent-2, #BF94FF);
 }
 html.ng-ui .ng-card-img {
     width: 100%;
@@ -636,6 +650,7 @@ html.ng-ui .ng-ch-card {
     cursor: pointer;
     transform: scale(1);
     transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+    contain: layout style;
     min-width: 0;
 }
 html.ng-ui .ng-ch-card.ng-focused {
@@ -906,6 +921,7 @@ html.ng-ui .ng-set-cat {
     font-size: 2.05vh;
     font-weight: 600;
     cursor: pointer;
+    contain: layout style;
     transition: transform 0.12s ease-out;
 }
 html.ng-ui .ng-set-cat-ico {
@@ -952,6 +968,7 @@ html.ng-ui .ng-set-row {
     background: transparent;
     border: 1px solid rgba(255, 255, 255, 0.06);
     cursor: pointer;
+    contain: layout style;
     transition: transform 0.12s ease-out;
 }
 html.ng-ui .ng-set-row.ng-focused {
@@ -1101,6 +1118,8 @@ html.ng-ui .ng-drawer {
     opacity: 0;
     pointer-events: none;
     transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease-out;
+    will-change: transform, opacity;
+    contain: layout style;
 }
 html.ng-ui .ng-drawer.ng-open {
     transform: translate3d(0, 0, 0);
@@ -1141,6 +1160,7 @@ html.ng-ui .ng-drawer-row {
     font-size: 2vh;
     font-weight: 600;
     cursor: pointer;
+    contain: layout style;
     transition: transform 0.12s ease-out;
 }
 html.ng-ui .ng-drawer-row-left {
@@ -1233,6 +1253,7 @@ html.ng-ui .ng-modal-btn {
     font-size: 2.05vh;
     font-weight: 700;
     cursor: pointer;
+    contain: layout style;
     transition: transform 0.12s ease-out;
 }
 html.ng-ui .ng-modal-btn.ng-focused {
@@ -1279,6 +1300,28 @@ html.ng-ui .ng-ctrl-key {
     font-size: 1.65vh;
     text-align: center;
     flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45vw;
+}
+html.ng-ui .ng-ctrl-dot {
+    width: 1.15vh;
+    height: 1.15vh;
+    border-radius: 50%;
+    flex: 0 0 auto;
+}
+html.ng-ui .ng-ctrl-dot-red { background: #F04747; }
+html.ng-ui .ng-ctrl-dot-green { background: #3BA55D; }
+html.ng-ui .ng-ctrl-dot-yellow { background: #FAA61A; }
+html.ng-ui .ng-ctrl-dot-blue { background: #5865F2; }
+
+/* Safe soft OLED tint (never unmounts #ng_app) */
+html.ng-ui.ng-oled-soft #ng_app {
+    background: #0B0A10;
+}
+html.ng-ui.ng-oled-soft .ng-nav {
+    background: #100E18;
 }
 
 /* ==========================================================================

@@ -320,6 +320,27 @@ if (SCREENS.some((s) => s === 'player' || s.startsWith('player-') || ['chat', 'v
   if (SCREENS.includes('player-more')) { await setupPlayer({ drawer: 'more' }); await shot('player-more'); }
   if (SCREENS.includes('player-timeline-0')) { await setupPlayer({ cur: 0, isJumping: true, jumpDelta: -30 }); await shot('player-timeline-0'); }
   if (SCREENS.includes('player-timeline-100')) { await setupPlayer({ cur: 6130, isJumping: true, jumpDelta: 30 }); await shot('player-timeline-100'); }
+  if (SCREENS.includes('player-zap')) {
+    await setupPlayer({ mode: 'live' });
+    await page.evaluate((isRu) => {
+      window.NgPlayer.close();
+      window.NgPlayer.showZapHud({
+        channel: isRu ? 'just_ns' : 'tarik',
+        game: isRu ? 'Dota 2' : 'VALORANT',
+        viewers: isRu ? '54,2 тыс.' : '48.5K',
+        avatar: ''
+      }, 2, 14);
+    }, isRu);
+    await page.waitForTimeout(260);
+    await shot('player-zap');
+    await page.evaluate(() => window.NgPlayer.hideZapHud());
+  }
+  if (SCREENS.includes('player-mini-speed')) {
+    await setupPlayer({ mode: 'vod', speed: 1.5 });
+    await page.evaluate(() => { window.NgPlayer.close(); window.NgPlayer.updateMiniSpeed(); });
+    await page.waitForTimeout(260);
+    await shot('player-mini-speed');
+  }
   if (SCREENS.includes('chat')) {
     await setupPlayer({ chatShown: true });
     await page.evaluate((isRu) => {

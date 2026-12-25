@@ -86,6 +86,13 @@
         return u.replace('{width}x{height}', size || '640x360').replace('%{width}x%{height}', size || '640x360');
     }
 
+    function avatarUrl(raw, size) {
+        var u = String(raw || '');
+        if (!u) return '';
+        var sz = size || '70x70';
+        return u.replace(/-profile_image-\d+x\d+\./i, '-profile_image-' + sz + '.');
+    }
+
     function initials(name) {
         var s = String(name || '?').trim();
         return s.slice(0, 2).toUpperCase();
@@ -183,7 +190,7 @@
         }
         return {
             kind: 'game',
-            id: String(id || d[3] || ''),
+            id: String(d[3] || id || ''),
             raw: d,
             thumb: thumbUrl(d[0], '285x380'),
             name: stripTags(d[1] || ''),
@@ -279,15 +286,20 @@
         return makeEl(doc, 'div', cls, initials(name));
     }
 
-    function renderStreamCard(doc, item) {
+    function renderStreamCard(doc, item, eager) {
         var card = makeEl(doc, 'div', 'ng-card');
         var media = makeEl(doc, 'div', 'ng-card-media');
         if (item.thumb) {
             var img = doc.createElement('img');
             img.className = 'ng-card-img';
-            img.src = item.thumb;
             img.alt = '';
-            img.loading = 'lazy';
+            img.decoding = 'async';
+            if (eager === false) {
+                img.setAttribute('data-ng-src', item.thumb);
+            } else {
+                img.src = item.thumb;
+                try { img.fetchPriority = 'high'; } catch (e) {}
+            }
             media.appendChild(img);
         }
         if (item.kind === 'live' || item.kind === 'history-live') {
@@ -311,7 +323,7 @@
         card.appendChild(media);
 
         var foot = makeEl(doc, 'div', 'ng-card-foot');
-        foot.appendChild(renderAvatar(doc, item.logo, item.channel, 'ng-card-avatar'));
+        foot.appendChild(renderAvatar(doc, avatarUrl(item.logo, '70x70'), item.channel, 'ng-card-avatar'));
         var txt = makeEl(doc, 'div', 'ng-card-text');
         var r1 = makeEl(doc, 'div', 'ng-card-row1');
         r1.appendChild(makeEl(doc, 'div', 'ng-card-name', item.channel));
@@ -330,15 +342,20 @@
         return card;
     }
 
-    function renderGameCard(doc, item) {
+    function renderGameCard(doc, item, eager) {
         var card = makeEl(doc, 'div', 'ng-card');
         var media = makeEl(doc, 'div', 'ng-card-media ng-game-media');
         if (item.thumb) {
             var img = doc.createElement('img');
             img.className = 'ng-card-img';
-            img.src = item.thumb;
             img.alt = '';
-            img.loading = 'lazy';
+            img.decoding = 'async';
+            if (eager === false) {
+                img.setAttribute('data-ng-src', item.thumb);
+            } else {
+                img.src = item.thumb;
+                try { img.fetchPriority = 'high'; } catch (e) {}
+            }
             media.appendChild(img);
         }
         if (item.viewers) {
@@ -389,7 +406,8 @@
     function buildContextActions(item, handlers) {
         var rows = [];
         if (!item) return rows;
-        if (item.kind === 'live' || item.kind === 'vod' || item.kind === 'clip' || item.kind.indexOf('history-') === 0) {
+        var kind = String(item.kind || '');
+        if (kind === 'live' || kind === 'vod' || kind === 'clip' || kind.indexOf('history-') === 0) {
             rows.push({ ico: 'ng-ico-play', label: tr('Watch now', 'Смотреть'), action: handlers.play });
         }
         if (item.login || item.channelId) {
@@ -412,6 +430,8 @@
         formatDur: formatDur,
         formatShortDate: formatShortDate,
         formatAgo: formatAgo,
+        thumbUrl: thumbUrl,
+        avatarUrl: avatarUrl,
         cleanLang: cleanLang,
         cleanGame: cleanGame,
         normalizeLive: normalizeLive,

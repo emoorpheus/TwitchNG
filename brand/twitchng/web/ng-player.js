@@ -25,6 +25,54 @@
     var hideTimer = null;
     var tickTimer = null;
     var mockState = null;
+    var prevDockSig = '';
+    var dockBtnMap = {};
+    var hoverActive = false;
+    var hoverRatio = 0;
+    var zapEl = null;
+    var zapEls = {};
+    var zapList = [];
+    var zapIdx = -1;
+    var zapHideTimer = null;
+    var zapSwitchTimer = null;
+    var miniSpeedEl = null;
+    var toastEl = null;
+    var toastTimer = null;
+    var lastWheelAt = 0;
+    var lastAutoSpeedKey = '';
+    var autoSpeedTimer = null;
+    var lastStatsSig = '';
+    var statsEnabled = false;
+    var statsTimer = null;
+
+    function lsGet(k) { try { return w.localStorage ? w.localStorage.getItem(k) : null; } catch (e) { return null; } }
+    function lsSet(k, v) { try { if (w.localStorage) { if (v === null) w.localStorage.removeItem(k); else w.localStorage.setItem(k, String(v)); } } catch (e) {} }
+    function getSeekStep(mode) {
+        var pref = String(lsGet('ng_seek_step') || 'auto');
+        var n = parseInt(pref, 10);
+        if (n > 0 && isFinite(n)) return n;
+        return mode === 'clip' ? 5 : 15;
+    }
+    function showPlayerToast(text) {
+        if (!buildDom() || !toastEl) return;
+        toastEl.textContent = String(text || '');
+        setClass(toastEl, 'ng-show', true);
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+            if (toastEl) setClass(toastEl, 'ng-show', false);
+        }, 2200);
+    }
+    function updateMiniSpeed(snap) {
+        if (!miniSpeedEl) return;
+        var s = snap || getSnapshot();
+        var prefOn = lsGet('ng_mini_speed_badge') !== '0';
+        var show = prefOn && !isOpen && !activeDrawer && isScene2Visible() &&
+            (s.mode === 'vod' || s.mode === 'clip') && Math.abs((s.speed || 1) - 1) > 0.01;
+        if (show) {
+            miniSpeedEl.textContent = (Math.round((s.speed || 1) * 100) / 100) + '×';
+        }
+        setClass(miniSpeedEl, 'ng-show', show);
+    }
 
     function isLangRu() {
         var l = '';
@@ -144,7 +192,8 @@
         if (w.STTVSpeed && typeof w.STTVSpeed.status === 'function') {
             try {
                 var st = w.STTVSpeed.status();
-                if (st && typeof st.rate === 'number' && st.rate > 0) speedVal = st.rate;
+                if (st && typeof st.speed === 'number' && st.speed > 0) speedVal = st.speed;
+                else if (st && typeof st.rate === 'number' && st.rate > 0) speedVal = st.rate;
             } catch (e) {}
         }
         var qs = c && c.getQualities ? c.getQualities() : { items: [], active: 0 };
@@ -258,9 +307,7 @@
 
         var rightWrap = make('div', 'ng-osd-right');
         els.clock = make('div', 'ng-osd-clock', '');
-        els.stats = make('div', 'ng-osd-stats');
         rightWrap.appendChild(els.clock);
-        rightWrap.appendChild(els.stats);
 
         topbar.appendChild(idWrap);
         topbar.appendChild(rightWrap);
@@ -304,6 +351,10 @@
 
         // Drawer Backdrop + Slide-Over Drawer
         els.drawerBackdrop = make('div', 'ng-osd-drawer-backdrop');
+        els.drawerBackdrop.onclick = function (ev) {
+            if (ev && ev.stopPropagation) ev.stopPropagation();
+            if (activeDrawer) closeDrawer();
+        };
         els.drawer = make('div', 'ng-osd-drawer');
         var dHead = make('div', 'ng-osd-drawer-head');
         var dTitleWrap = make('div', '');
@@ -323,16 +374,241 @@
         osdEl.appendChild(els.drawerBackdrop);
         osdEl.appendChild(els.drawer);
 
+        // Stop Magic Remote pointer/click events inside OSD from leaking to #scene2 (z4.onclick)
+        if (osdEl.addEventListener) {
+            var stopPointer = function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); };
+            osdEl.addEventListener('click', stopPointer, false);
+            osdEl.addEventListener('mousedown', stopPointer, false);
+        }
+
+        // Magic Remote click-to-seek & hover preview on timeline track
+        if (els.trackHit && els.trackHit.addEventListener) {
+            var ratioFromEv = function (ev) {
+                var rect = els.trackHit.getBoundingClientRect ? els.trackHit.getBoundingClientRect() : null;
+                if (!rect || !rect.width) return null;
+                var x = (ev.clientX !== undefined ? ev.clientX : 0) - rect.left;
+                return Math.max(0, Math.min(1, x / rect.width));
+            };
+            els.trackHit.addEventListener('mousemove', function (ev) {
+                var snap = getSnapshot();
+                if (!((snap.mode === 'vod' || snap.mode === 'clip') && snap.dur > 0)) return;
+                var r = ratioFromEv(ev);
+                if (r === null) return;
+                hoverActive = true;
+                hoverRatio = r;
+                els.seekPill.textContent = formatTime(r * snap.dur);
+                els.seekPill.style.left = Math.max(7, Math.min(93, r * 100)).toFixed(2) + '%';
+                setClass(els.seekPill, 'ng-osd-seek-show', true);
+                scheduleAutoHide();
+            }, false);
+            els.trackHit.addEventListener('mouseleave', function () {
+                hoverActive = false;
+                if (activeZone !== 'timeline') setClass(els.seekPill, 'ng-osd-seek-show', false);
+            }, false);
+            els.trackHit.addEventListener('click', function (ev) {
+                if (ev && ev.stopPropagation) ev.stopPropagation();
+                var snap = getSnapshot();
+                if (!((snap.mode === 'vod' || snap.mode === 'clip') && snap.dur > 0)) return;
+                var r = ratioFromEv(ev);
+                if (r === null) return;
+                var target = Math.max(0, Math.min(snap.dur, r * snap.dur));
+                if (mockState) mockState.cur = target;
+                else {
+                    var c = core();
+                    if (c && c.seekTo) c.seekTo(target);
+                }
+                activeZone = 'timeline';
+                refresh();
+                scheduleAutoHide();
+            }, false);
+        }
+
+        // Magic Remote throttled wheel scroll inside OSD drawers
+        if (els.drawerList && els.drawerList.addEventListener) {
+            els.drawerList.addEventListener('wheel', function (ev) {
+                if (!activeDrawer || !drawerItems.length) return;
+                var nowT = Date.now();
+                if (nowT - lastWheelAt < 90) { if (ev.preventDefault) ev.preventDefault(); return; }
+                var dy = ev.deltaY || 0;
+                if (!dy) return;
+                if (ev.preventDefault) ev.preventDefault();
+                if (ev.stopPropagation) ev.stopPropagation();
+                lastWheelAt = nowT;
+                drawerIndex = (drawerIndex + (dy > 0 ? 1 : -1) + drawerItems.length) % drawerItems.length;
+                updateFocus();
+                scheduleAutoHide();
+            }, { passive: false });
+        }
+
         scene2.appendChild(osdEl);
+
+        // Persistent sibling overlays inside #scene2 (visible even when main OSD is hidden)
+        if (!els.stats || !els.stats.parentNode) {
+            els.stats = make('div', 'ng-osd-stats');
+            els.stats.id = 'ng_player_stats';
+            scene2.appendChild(els.stats);
+        }
+        if (!miniSpeedEl || !miniSpeedEl.parentNode) {
+            miniSpeedEl = make('div', '');
+            miniSpeedEl.id = 'ng_mini_speed';
+            scene2.appendChild(miniSpeedEl);
+        }
+        if (!toastEl || !toastEl.parentNode) {
+            toastEl = make('div', '');
+            toastEl.id = 'ng_player_toast';
+            scene2.appendChild(toastEl);
+        }
+        if (!zapEl || !zapEl.parentNode) {
+            zapEl = make('div', '');
+            zapEl.id = 'ng_zap_hud';
+            zapEls.avatar = make('div', 'ng-zap-avatar', '');
+            var zInfo = make('div', 'ng-zap-info');
+            var zTop = make('div', 'ng-zap-top');
+            zTop.appendChild(make('span', 'ng-zap-dot'));
+            zapEls.name = make('div', 'ng-zap-name', '');
+            zTop.appendChild(zapEls.name);
+            zapEls.meta = make('div', 'ng-zap-meta', '');
+            zInfo.appendChild(zTop);
+            zInfo.appendChild(zapEls.meta);
+            var zRight = make('div', 'ng-zap-right');
+            zapEls.pos = make('div', 'ng-zap-pos', '');
+            zRight.appendChild(zapEls.pos);
+            zRight.appendChild(make('div', 'ng-zap-hint', 'CH▲ / CH▼'));
+            zapEl.appendChild(zapEls.avatar);
+            zapEl.appendChild(zInfo);
+            zapEl.appendChild(zRight);
+            scene2.appendChild(zapEl);
+        }
+
         return osdEl;
     }
 
+    function buildDockDefs(snap) {
+        var left = [], right = [];
+        left.push({
+            id: 'prev',
+            ico: 'ng-ico-back',
+            tip: t('Previous', 'Предыдущее'),
+            disabled: !snap.hasPrev && snap.mode === 'live',
+            action: function () { var c = core(); if (c && c.playPrev) c.playPrev(); }
+        });
+        left.push({
+            id: 'play',
+            ico: snap.playing ? 'ng-ico-pause' : 'ng-ico-play',
+            hero: true,
+            tip: snap.playing ? t('Pause', 'Пауза') : t('Play', 'Воспроизвести'),
+            action: function () {
+                if (mockState) { mockState.playing = !mockState.playing; refresh(); return; }
+                var c = core();
+                if (c && c.togglePlay) c.togglePlay();
+                setTimeout(refresh, 80);
+            }
+        });
+        left.push({
+            id: 'next',
+            ico: 'ng-ico-next',
+            tip: t('Next', 'Следующее'),
+            disabled: !snap.hasNext && snap.mode === 'live',
+            action: function () { var c = core(); if (c && c.playNext) c.playNext(); }
+        });
+        if (snap.mode === 'vod' || snap.mode === 'clip') {
+            var spTxt = (Math.round(snap.speed * 100) / 100) + '×';
+            right.push({
+                id: 'speed',
+                ico: 'ng-ico-speed',
+                text: spTxt,
+                active: Math.abs(snap.speed - 1) > 0.01,
+                tip: t('Playback speed', 'Скорость воспроизведения'),
+                action: function () { openDrawer('speed'); }
+            });
+        }
+        right.push({
+            id: 'quality',
+            ico: 'ng-ico-quality',
+            text: snap.qualityLabel || 'Auto',
+            tip: t('Video quality', 'Качество видео'),
+            action: function () { openDrawer('quality'); }
+        });
+        right.push({
+            id: 'chat',
+            ico: snap.chatShown ? 'ng-ico-chat' : 'ng-ico-chat-off',
+            active: !!snap.chatShown,
+            tip: snap.chatShown ? t('Hide chat', 'Скрыть чат') : t('Show chat', 'Показать чат'),
+            action: function () {
+                if (mockState) { mockState.chatShown = !mockState.chatShown; refresh(); return; }
+                var c = core();
+                if (c && c.getKeys) c.callControl(c.getKeys().chat, 'enter');
+                setTimeout(refresh, 80);
+            }
+        });
+        right.push({
+            id: 'follow',
+            ico: 'ng-ico-heart',
+            active: !!snap.followed,
+            tip: snap.followed ? t('Unfollow', 'Отписаться') : t('Follow', 'Подписаться'),
+            action: function () {
+                if (mockState) { mockState.followed = !mockState.followed; refresh(); return; }
+                var c = core();
+                if (c && c.getKeys) c.callControl(c.getKeys().follow, 'enter');
+                setTimeout(refresh, 100);
+            }
+        });
+        right.push({
+            id: 'feed',
+            ico: 'ng-ico-feed',
+            tip: t('Live feed', 'Сейчас в эфире'),
+            action: function () {
+                close();
+                var c = core();
+                if (c && c.openFeed) c.openFeed();
+            }
+        });
+        right.push({
+            id: 'more',
+            ico: 'ng-ico-more',
+            tip: t('More options', 'Ещё параметры'),
+            action: function () { openDrawer('more'); }
+        });
+        return { left: left, right: right };
+    }
+
     function buildDock(snap) {
+        var defs = buildDockDefs(snap);
+        var all = defs.left.concat(defs.right);
+        var sigParts = [snap.mode], i;
+        for (i = 0; i < all.length; i++) sigParts.push(all[i].id);
+        var sig = sigParts.join('|');
+
+        // In-place update when button structure is unchanged (prevents 500ms DOM thrash & hover flicker)
+        if (sig === prevDockSig && dockItems.length === all.length) {
+            for (i = 0; i < all.length; i++) {
+                var d = all[i], cur = dockItems[i], btn = cur.el;
+                if (!btn) continue;
+                cur.tip = d.tip;
+                cur.disabled = d.disabled;
+                cur.active = d.active;
+                cur.action = d.action;
+                var cls = 'ng-osd-btn ' + (d.ico || '');
+                if (d.hero) cls += ' ng-osd-btn-hero';
+                else if (!d.text) cls += ' ng-osd-btn-icon-only';
+                if (d.active) cls += ' ng-osd-btn-active';
+                if (d.disabled) cls += ' ng-osd-btn-disabled';
+                if (activeZone === 'dock' && !activeDrawer && i === dockIndex) cls += ' ng-osd-focused';
+                if (btn.className !== cls) btn.className = cls;
+                var lbl = d.text ? (btn.querySelector ? btn.querySelector('.ng-osd-btn-label') : btn.firstChild) : null;
+                if (lbl && lbl.textContent !== d.text) lbl.textContent = d.text;
+            }
+            return;
+        }
+
+        prevDockSig = sig;
+        dockBtnMap = {};
         els.dockLeft.innerHTML = '';
         els.dockRight.innerHTML = '';
         dockItems = [];
 
         function addBtn(container, item) {
+            var idx = dockItems.length;
             var cls = 'ng-osd-btn ' + (item.ico || '');
             if (item.hero) cls += ' ng-osd-btn-hero';
             else if (!item.text) cls += ' ng-osd-btn-icon-only';
@@ -345,101 +621,21 @@
                 btn.appendChild(make('span', 'ng-osd-btn-label', item.text));
             }
             item.el = btn;
+            btn.onmouseenter = function () {
+                if (!activeDrawer) { activeZone = 'dock'; dockIndex = idx; updateFocus(); }
+            };
             btn.onclick = function (ev) {
                 if (ev && ev.stopPropagation) ev.stopPropagation();
+                if (btn.blur) { try { btn.blur(); } catch (e) {} }
                 if (!item.disabled && item.action) item.action();
             };
             container.appendChild(btn);
             dockItems.push(item);
+            dockBtnMap[item.id] = btn;
         }
 
-        // Left transport cluster
-        addBtn(els.dockLeft, {
-            id: 'prev',
-            ico: 'ng-ico-back',
-            tip: t('Previous', 'Предыдущее'),
-            disabled: !snap.hasPrev && snap.mode === 'live',
-            action: function () { var c = core(); if (c && c.playPrev) c.playPrev(); }
-        });
-        addBtn(els.dockLeft, {
-            id: 'play',
-            ico: snap.playing ? 'ng-ico-pause' : 'ng-ico-play',
-            hero: true,
-            tip: snap.playing ? t('Pause', 'Пауза') : t('Play', 'Воспроизвести'),
-            action: function () {
-                if (mockState) { mockState.playing = !mockState.playing; refresh(); return; }
-                var c = core();
-                if (c && c.togglePlay) c.togglePlay();
-                setTimeout(refresh, 80);
-            }
-        });
-        addBtn(els.dockLeft, {
-            id: 'next',
-            ico: 'ng-ico-next',
-            tip: t('Next', 'Следующее'),
-            disabled: !snap.hasNext && snap.mode === 'live',
-            action: function () { var c = core(); if (c && c.playNext) c.playNext(); }
-        });
-
-        // Right utility cluster (clean, spacious — secondary options live in More drawer)
-        if (snap.mode === 'vod' || snap.mode === 'clip') {
-            var spTxt = (Math.round(snap.speed * 100) / 100) + '×';
-            addBtn(els.dockRight, {
-                id: 'speed',
-                ico: 'ng-ico-speed',
-                text: spTxt,
-                active: Math.abs(snap.speed - 1) > 0.01,
-                tip: t('Playback speed', 'Скорость воспроизведения'),
-                action: function () { openDrawer('speed'); }
-            });
-        }
-        addBtn(els.dockRight, {
-            id: 'quality',
-            ico: 'ng-ico-quality',
-            text: snap.qualityLabel || 'Auto',
-            tip: t('Video quality', 'Качество видео'),
-            action: function () { openDrawer('quality'); }
-        });
-        addBtn(els.dockRight, {
-            id: 'chat',
-            ico: snap.chatShown ? 'ng-ico-chat' : 'ng-ico-chat-off',
-            active: !!snap.chatShown,
-            tip: snap.chatShown ? t('Hide chat', 'Скрыть чат') : t('Show chat', 'Показать чат'),
-            action: function () {
-                if (mockState) { mockState.chatShown = !mockState.chatShown; refresh(); return; }
-                var c = core();
-                if (c && c.getKeys) c.callControl(c.getKeys().chat, 'enter');
-                setTimeout(refresh, 80);
-            }
-        });
-        addBtn(els.dockRight, {
-            id: 'follow',
-            ico: 'ng-ico-heart',
-            active: !!snap.followed,
-            tip: snap.followed ? t('Unfollow', 'Отписаться') : t('Follow', 'Подписаться'),
-            action: function () {
-                if (mockState) { mockState.followed = !mockState.followed; refresh(); return; }
-                var c = core();
-                if (c && c.getKeys) c.callControl(c.getKeys().follow, 'enter');
-                setTimeout(refresh, 100);
-            }
-        });
-        addBtn(els.dockRight, {
-            id: 'feed',
-            ico: 'ng-ico-feed',
-            tip: t('Live feed', 'Сейчас в эфире'),
-            action: function () {
-                close();
-                var c = core();
-                if (c && c.openFeed) c.openFeed();
-            }
-        });
-        addBtn(els.dockRight, {
-            id: 'more',
-            ico: 'ng-ico-more',
-            tip: t('More options', 'Ещё параметры'),
-            action: function () { openDrawer('more'); }
-        });
+        for (i = 0; i < defs.left.length; i++) addBtn(els.dockLeft, defs.left[i]);
+        for (i = 0; i < defs.right.length; i++) addBtn(els.dockRight, defs.right[i]);
 
         if (dockIndex >= dockItems.length) dockIndex = dockItems.length - 1;
         if (dockIndex < 0) dockIndex = 0;
@@ -460,9 +656,114 @@
         for (i = 0; i < drawerItems.length; i++) {
             setClass(drawerItems[i].el, 'ng-osd-focused', !!activeDrawer && i === drawerIndex);
         }
-        if (activeDrawer && drawerItems[drawerIndex] && drawerItems[drawerIndex].el && drawerItems[drawerIndex].el.scrollIntoView) {
-            try { drawerItems[drawerIndex].el.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+        if (activeDrawer && drawerIndex > 0 && drawerItems[drawerIndex] && drawerItems[drawerIndex].el && drawerItems[drawerIndex].el.scrollIntoView) {
+            var scrollTarget = drawerItems[drawerIndex].el;
+            var doScroll = function () {
+                try { scrollTarget.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+            };
+            if (w.requestAnimationFrame) w.requestAnimationFrame(doScroll);
+            else doScroll();
         }
+    }
+
+    function buildStatsData(snap) {
+        var out = {};
+        var s = snap || getSnapshot();
+        var v = doc.getElementById ? doc.getElementById('sttv_main') : null;
+        if (s.stats && typeof s.stats === 'object') {
+            var sk = Object.keys(s.stats), i;
+            for (i = 0; i < sk.length; i++) out[sk[i]] = s.stats[sk[i]];
+        }
+        var resLabel = '';
+        if (v && v.videoWidth && v.videoHeight) resLabel = v.videoWidth + '×' + v.videoHeight;
+        if (s.qualityLabel) resLabel = resLabel ? resLabel + ' (' + s.qualityLabel + ')' : s.qualityLabel;
+        if (resLabel && !out[t('Resolution', 'Разрешение')] && !out.Resolution) {
+            out[t('Quality', 'Качество')] = resLabel;
+        }
+        var modeLbl = s.mode === 'vod' ? 'VOD' : (s.mode === 'clip' ? t('Clip', 'Клип') : 'LIVE');
+        var st = null;
+        try { st = w.STTVSpeed && w.STTVSpeed.status ? w.STTVSpeed.status() : null; } catch (e) {}
+        var pipe = (st && st.v2b && st.v2b.state === 'active') ? ('v2b' + (st.v2b.mode === 'clip' ? '-clip' : '')) : 'native';
+        var spVal = Math.round((s.speed || 1) * 100) / 100;
+        out[t('Mode', 'Режим')] = modeLbl + ' · ' + spVal + '× · ' + pipe;
+        if (v && v.buffered && v.buffered.length) {
+            var ct = v.currentTime || 0, ahead = 0, bi;
+            for (bi = 0; bi < v.buffered.length; bi++) {
+                if (ct >= v.buffered.start(bi) - 0.5 && ct <= v.buffered.end(bi) + 0.5) {
+                    ahead = Math.max(0, v.buffered.end(bi) - ct);
+                    break;
+                }
+            }
+            out[t('Buffer', 'Буфер')] = ahead.toFixed(1) + ' s';
+        }
+        if (v && typeof v.getVideoPlaybackQuality === 'function') {
+            try {
+                var pq = v.getVideoPlaybackQuality();
+                if (pq && pq.totalVideoFrames > 0) {
+                    out[t('Frames', 'Кадры')] = pq.droppedVideoFrames + ' / ' + pq.totalVideoFrames + ' drop';
+                }
+            } catch (eq) {}
+        }
+        if (st && st.engine && st.engine.audioOut) {
+            var ao = st.engine.audioOut;
+            var driftMs = ao.drift && typeof ao.drift.last === 'number' ? Math.round(ao.drift.last * 1000) : null;
+            out[t('Audio', 'Аудио')] = (ao.cls || ao.state || 'ok') + (driftMs !== null ? ' (' + driftMs + ' ms)' : '');
+        }
+        return out;
+    }
+
+    function renderStatsOverlay(snap) {
+        if (!els.stats) return;
+        var s = snap || getSnapshot();
+        var show = (statsEnabled || !!(mockState && mockState.statsShown)) && isScene2Visible();
+        if (!show) {
+            lastStatsSig = '';
+            setClass(els.stats, 'ng-osd-stats-on', false);
+            return;
+        }
+        var data = buildStatsData(s);
+        var keys = Object.keys(data), si, row, sigParts = [];
+        for (si = 0; si < keys.length; si++) sigParts.push(keys[si] + '=' + data[keys[si]]);
+        var nextSig = sigParts.join('|');
+        if (nextSig !== lastStatsSig) {
+            lastStatsSig = nextSig;
+            var sFrag = doc.createDocumentFragment ? doc.createDocumentFragment() : els.stats;
+            els.stats.innerHTML = '';
+            for (si = 0; si < keys.length; si++) {
+                row = make('div', 'ng-osd-stats-row');
+                row.appendChild(make('span', 'ng-osd-stats-k', keys[si]));
+                row.appendChild(make('span', 'ng-osd-stats-v', String(data[keys[si]])));
+                sFrag.appendChild(row);
+            }
+            if (sFrag !== els.stats) els.stats.appendChild(sFrag);
+        }
+        setClass(els.stats, 'ng-osd-stats-on', true);
+    }
+
+    function toggleStats() {
+        if (!buildDom()) return;
+        statsEnabled = !statsEnabled;
+        if (mockState) mockState.statsShown = statsEnabled;
+        var c = core();
+        if (statsEnabled && c && c.showStats) {
+            var snap = getSnapshot();
+            var m = snap.mode === 'vod' ? 2 : (snap.mode === 'clip' ? 3 : 1);
+            try { c.showStats(m); } catch (e) {}
+        }
+        if (statsTimer) { clearInterval(statsTimer); statsTimer = null; }
+        if (statsEnabled) {
+            statsTimer = setInterval(function () {
+                if (!isScene2Visible() || !statsEnabled) {
+                    clearInterval(statsTimer);
+                    statsTimer = null;
+                    renderStatsOverlay();
+                    return;
+                }
+                renderStatsOverlay();
+            }, 1000);
+        }
+        renderStatsOverlay();
+        if (activeDrawer === 'more') refreshDrawerPills();
     }
 
     function refresh() {
@@ -509,20 +810,8 @@
         els.meta.textContent = metaParts.join('  •  ');
         els.clock.textContent = snap.clock || '';
 
-        // Stats overlay
-        if (snap.statsShown && snap.stats) {
-            els.stats.innerHTML = '';
-            var keys = Object.keys(snap.stats), si, row;
-            for (si = 0; si < keys.length; si++) {
-                row = make('div', 'ng-osd-stats-row');
-                row.appendChild(make('span', 'ng-osd-stats-k', keys[si]));
-                row.appendChild(make('span', 'ng-osd-stats-v', String(snap.stats[keys[si]])));
-                els.stats.appendChild(row);
-            }
-            setClass(els.stats, 'ng-osd-stats-on', true);
-        } else {
-            setClass(els.stats, 'ng-osd-stats-on', false);
-        }
+        // Persistent stats overlay (stays visible even when OSD is hidden)
+        renderStatsOverlay(snap);
 
         // Timeline (VOD / Clip only)
         var showTl = (snap.mode === 'vod' || snap.mode === 'clip') && snap.dur > 0;
@@ -536,7 +825,11 @@
             els.thumb.style.left = pct.toFixed(3) + '%';
             els.timeCur.textContent = formatTime(pos);
             els.timeDur.textContent = formatTime(snap.dur);
-            if (snap.isJumping || activeZone === 'timeline') {
+            if (hoverActive) {
+                els.seekPill.textContent = formatTime(hoverRatio * snap.dur);
+                els.seekPill.style.left = Math.max(7, Math.min(93, hoverRatio * 100)).toFixed(2) + '%';
+                setClass(els.seekPill, 'ng-osd-seek-show', true);
+            } else if (snap.isJumping || activeZone === 'timeline') {
                 var dText = snap.isJumping ? formatDelta(snap.jumpDelta) : '';
                 els.seekPill.textContent = formatTime(pos) + (dText ? '  (' + dText + ')' : '');
                 els.seekPill.style.left = Math.max(7, Math.min(93, pct)).toFixed(2) + '%';
@@ -548,10 +841,12 @@
 
         buildDock(snap);
         updateFocus();
+        updateMiniSpeed(snap);
     }
 
+    var drawerFrag = null;
     function addDrawerSection(title) {
-        els.drawerList.appendChild(make('div', 'ng-osd-drawer-section', title));
+        (drawerFrag || els.drawerList).appendChild(make('div', 'ng-osd-drawer-section', title));
     }
 
     function addDrawerRow(opts) {
@@ -565,12 +860,31 @@
         row.appendChild(left);
         row.appendChild(right);
         opts.el = row;
+        var rowIdx = drawerItems.length;
+        row.onmouseenter = function () {
+            drawerIndex = rowIdx;
+            updateFocus();
+        };
         row.onclick = function (ev) {
             if (ev && ev.stopPropagation) ev.stopPropagation();
             if (opts.onEnter) opts.onEnter();
         };
-        els.drawerList.appendChild(row);
+        (drawerFrag || els.drawerList).appendChild(row);
         drawerItems.push(opts);
+    }
+
+    function refreshDrawerPills() {
+        if (activeDrawer !== 'more') return;
+        var c = core();
+        var k = c && c.getKeys ? c.getKeys() : null;
+        var snap = getSnapshot();
+        var i, it, pillEl;
+        for (i = 0; i < drawerItems.length; i++) {
+            it = drawerItems[i];
+            if (!it.pillFn || !it.el) continue;
+            pillEl = it.el.querySelector ? it.el.querySelector('.ng-osd-drawer-pill') : null;
+            if (pillEl) pillEl.textContent = it.pillFn(c, k, snap);
+        }
     }
 
     function openDrawer(name) {
@@ -582,11 +896,14 @@
         activeZone = 'drawer';
         drawerItems = [];
         els.drawerList.innerHTML = '';
+        drawerFrag = doc.createDocumentFragment ? doc.createDocumentFragment() : null;
         drawerIndex = 0;
 
         if (name === 'speed') {
             els.drawerTitle.textContent = t('Playback speed', 'Скорость воспроизведения');
-            els.drawerSub.textContent = t('Pitch-preserving audio (sttv-speed)', 'С сохранением высоты звука (sttv-speed)');
+            els.drawerSub.textContent = snap.mode === 'clip'
+                ? t('Pitch-preserving clip remux (sttv-speed 1.4)', 'С сохранением высоты звука для клипов (sttv-speed 1.4)')
+                : t('Pitch-preserving audio (sttv-speed 1.4)', 'С сохранением высоты звука (sttv-speed 1.4)');
             var si;
             for (si = 0; si < SPEEDS.length; si++) {
                 (function (idx, val) {
@@ -597,6 +914,8 @@
                         label: val + '×' + (val === 1 ? '  (' + t('Normal', 'Обычная') + ')' : ''),
                         active: active,
                         onEnter: function () {
+                            clearAutoSpeedTimer();
+                            lsSet('ng_last_speed', String(val));
                             if (mockState) { mockState.speed = val; mockState.speedIndex = idx; }
                             else if (c && k) c.callControl(k.speed, 'set', idx);
                             closeDrawer();
@@ -633,16 +952,16 @@
             els.drawerTitle.textContent = t('More options', 'Ещё параметры');
             els.drawerSub.textContent = t('Chat, video, audio & navigation', 'Чат, видео, звук и навигация');
             addDrawerSection(t('Chat', 'Чат'));
-            addDrawerRow({ ico: 'ng-ico-chat', label: t('Show / Hide chat', 'Показать / скрыть чат'), pill: snap.chatShown ? t('On', 'Вкл') : t('Off', 'Выкл'), onEnter: function () { if (c && k) c.callControl(k.chat, 'enter'); closeDrawer(); refresh(); } });
-            addDrawerRow({ ico: 'ng-ico-side-by-side', label: t('Chat position', 'Положение чата'), pill: ctrlValueLabel(c, k && k.chatPos) || '◀ ▶', onLeft: function () { if (c && k) c.callControl(k.chatPos, 'down'); }, onRight: function () { if (c && k) c.callControl(k.chatPos, 'up'); }, onEnter: function () { if (c && k) c.callControl(k.chatPos, 'up'); } });
-            addDrawerRow({ ico: 'ng-ico-quality', label: t('Chat size', 'Размер чата'), pill: ctrlValueLabel(c, k && k.chatSize) || '◀ ▶', onLeft: function () { if (c && k) c.callControl(k.chatSize, 'down'); }, onRight: function () { if (c && k) c.callControl(k.chatSize, 'up'); }, onEnter: function () { if (c && k) c.callControl(k.chatSize, 'up'); } });
-            addDrawerRow({ ico: 'ng-ico-stats', label: t('Chat font & opacity', 'Шрифт и прозрачность чата'), pill: ctrlValueLabel(c, k && k.chatFont) || '◀ ▶', onLeft: function () { if (c && k) c.callControl(k.chatFont, 'down'); }, onRight: function () { if (c && k) c.callControl(k.chatFont, 'up'); }, onEnter: function () { if (c && k) c.callControl(k.chatBright, 'up'); } });
-            addDrawerRow({ ico: 'ng-ico-clock', label: t('Chat delay', 'Задержка чата'), pill: ctrlValueLabel(c, k && k.chatDelay) || '◀ ▶', onLeft: function () { if (c && k) c.callControl(k.chatDelay, 'down'); }, onRight: function () { if (c && k) c.callControl(k.chatDelay, 'up'); }, onEnter: function () { if (c && k) c.callControl(k.chatDelay, 'up'); } });
+            addDrawerRow({ ico: 'ng-ico-chat', label: t('Show / Hide chat', 'Показать / скрыть чат'), pill: snap.chatShown ? t('On', 'Вкл') : t('Off', 'Выкл'), pillFn: function (cc, kk, sn) { return sn.chatShown ? t('On', 'Вкл') : t('Off', 'Выкл'); }, onEnter: function () { if (c && k) c.callControl(k.chat, 'enter'); closeDrawer(); refresh(); } });
+            addDrawerRow({ ico: 'ng-ico-side-by-side', label: t('Chat position', 'Положение чата'), pill: ctrlValueLabel(c, k && k.chatPos) || '◀ ▶', pillFn: function (cc, kk) { return ctrlValueLabel(cc, kk && kk.chatPos) || '◀ ▶'; }, onLeft: function () { if (c && k) c.callControl(k.chatPos, 'down'); }, onRight: function () { if (c && k) c.callControl(k.chatPos, 'up'); }, onEnter: function () { if (c && k) c.callControl(k.chatPos, 'up'); } });
+            addDrawerRow({ ico: 'ng-ico-quality', label: t('Chat size', 'Размер чата'), pill: ctrlValueLabel(c, k && k.chatSize) || '◀ ▶', pillFn: function (cc, kk) { return ctrlValueLabel(cc, kk && kk.chatSize) || '◀ ▶'; }, onLeft: function () { if (c && k) c.callControl(k.chatSize, 'down'); }, onRight: function () { if (c && k) c.callControl(k.chatSize, 'up'); }, onEnter: function () { if (c && k) c.callControl(k.chatSize, 'up'); } });
+            addDrawerRow({ ico: 'ng-ico-stats', label: t('Chat font & opacity', 'Шрифт и прозрачность чата'), pill: ctrlValueLabel(c, k && k.chatFont) || '◀ ▶', pillFn: function (cc, kk) { return ctrlValueLabel(cc, kk && kk.chatFont) || '◀ ▶'; }, onLeft: function () { if (c && k) c.callControl(k.chatFont, 'down'); }, onRight: function () { if (c && k) c.callControl(k.chatFont, 'up'); }, onEnter: function () { if (c && k) c.callControl(k.chatBright, 'up'); } });
+            addDrawerRow({ ico: 'ng-ico-clock', label: t('Chat delay', 'Задержка чата'), pill: ctrlValueLabel(c, k && k.chatDelay) || '◀ ▶', pillFn: function (cc, kk) { return ctrlValueLabel(cc, kk && kk.chatDelay) || '◀ ▶'; }, onLeft: function () { if (c && k) c.callControl(k.chatDelay, 'down'); }, onRight: function () { if (c && k) c.callControl(k.chatDelay, 'up'); }, onEnter: function () { if (c && k) c.callControl(k.chatDelay, 'up'); } });
             addDrawerRow({ ico: 'ng-ico-send', label: t('Send message', 'Написать в чат'), onEnter: function () { closeDrawer(); close(); if (c && k) c.callControl(k.chatSend, 'enter'); } });
             addDrawerSection(t('Video & Audio', 'Видео и звук'));
-            addDrawerRow({ ico: 'ng-ico-stats', label: t('Playback stats', 'Статистика потока'), pill: snap.statsShown ? t('On', 'Вкл') : t('Off', 'Выкл'), onEnter: function () { if (mockState) { mockState.statsShown = !mockState.statsShown; } else if (c && k) c.callControl(k.status, 'enter'); refresh(); } });
-            addDrawerRow({ ico: 'ng-ico-audio', label: t('Audio track / volume', 'Звук и громкость'), pill: ctrlValueLabel(c, k && k.audio) || '◀ ▶', onLeft: function () { if (c && k) c.callControl(k.audio, 'down'); }, onRight: function () { if (c && k) c.callControl(k.audio, 'up'); }, onEnter: function () { if (c && k) c.callControl(k.audio, 'enter'); } });
-            addDrawerRow({ ico: 'ng-ico-radio', label: t('Low latency', 'Низкая задержка'), pill: ctrlValueLabel(c, k && k.lowLatency) || '◀ ▶', onLeft: function () { if (c && k) c.callControl(k.lowLatency, 'down'); }, onRight: function () { if (c && k) c.callControl(k.lowLatency, 'up'); }, onEnter: function () { if (c && k) c.callControl(k.lowLatency, 'enter'); } });
+            addDrawerRow({ ico: 'ng-ico-stats', label: t('Playback stats', 'Статистика потока'), pill: (statsEnabled || snap.statsShown) ? t('On', 'Вкл') : t('Off', 'Выкл'), pillFn: function (cc, kk, sn) { return (statsEnabled || sn.statsShown) ? t('On', 'Вкл') : t('Off', 'Выкл'); }, onEnter: function () { toggleStats(); refresh(); } });
+            addDrawerRow({ ico: 'ng-ico-audio', label: t('Audio track / volume', 'Звук и громкость'), pill: ctrlValueLabel(c, k && k.audio) || '◀ ▶', pillFn: function (cc, kk) { return ctrlValueLabel(cc, kk && kk.audio) || '◀ ▶'; }, onLeft: function () { if (c && k) c.callControl(k.audio, 'down'); }, onRight: function () { if (c && k) c.callControl(k.audio, 'up'); }, onEnter: function () { if (c && k) c.callControl(k.audio, 'enter'); } });
+            addDrawerRow({ ico: 'ng-ico-radio', label: t('Low latency', 'Низкая задержка'), pill: ctrlValueLabel(c, k && k.lowLatency) || '◀ ▶', pillFn: function (cc, kk) { return ctrlValueLabel(cc, kk && kk.lowLatency) || '◀ ▶'; }, onLeft: function () { if (c && k) c.callControl(k.lowLatency, 'down'); }, onRight: function () { if (c && k) c.callControl(k.lowLatency, 'up'); }, onEnter: function () { if (c && k) c.callControl(k.lowLatency, 'enter'); } });
             addDrawerRow({ ico: 'ng-ico-screen-off', label: t('Screen off (audio only)', 'Выключить экран'), onEnter: function () { closeDrawer(); close(); if (c && k) c.callControl(k.screenOff, 'enter'); } });
             addDrawerSection(t('Channel & Navigation', 'Канал и навигация'));
             addDrawerRow({ ico: 'ng-ico-multi', label: t('Multi-stream', 'Мультистрим'), onEnter: function () { closeDrawer(); close(); if (c && k) c.callControl(k.multi, 'enter'); } });
@@ -650,6 +969,7 @@
             addDrawerRow({ ico: 'ng-ico-close', label: t('Exit player', 'Выйти из плеера'), onEnter: function () { closeDrawer(); close(); if (c && c.exitPlayer) c.exitPlayer(); } });
         }
 
+        if (drawerFrag) { els.drawerList.appendChild(drawerFrag); drawerFrag = null; }
         setClass(osdEl, 'ng-osd-drawer-active', true);
         setClass(els.drawerBackdrop, 'ng-osd-drawer-open', true);
         setClass(els.drawer, 'ng-osd-drawer-open', true);
@@ -698,62 +1018,303 @@
 
     function close() {
         clearAutoHide();
+        clearAutoSpeedTimer();
         if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
         activeDrawer = '';
         isOpen = false;
+        hoverActive = false;
         if (osdEl) {
             setClass(osdEl, 'ng-osd-open', false);
             setClass(osdEl, 'ng-osd-drawer-active', false);
         }
         if (els.drawerBackdrop) setClass(els.drawerBackdrop, 'ng-osd-drawer-open', false);
         if (els.drawer) setClass(els.drawer, 'ng-osd-drawer-open', false);
+        if (!isScene2Visible()) {
+            statsEnabled = false;
+            if (statsTimer) { clearInterval(statsTimer); statsTimer = null; }
+            if (els.stats) setClass(els.stats, 'ng-osd-stats-on', false);
+        }
+        updateMiniSpeed();
     }
 
-    function onKeyDown(ev) {
-        if (!hasClass(root, 'ng-ui')) return;
-        var tag = ev.target && ev.target.tagName ? ev.target.tagName.toUpperCase() : '';
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-        if (!isScene2Visible() || hasBlockingOverlay()) return;
+    function showZapHud(item, idx, total) {
+        if (!buildDom() || !zapEl || !item) return;
+        var initials = String(item.channel || item.login || '?').slice(0, 2).toUpperCase();
+        zapEls.avatar.textContent = '';
+        if (item.avatar && item.avatar.indexOf('http') === 0) {
+            var img = doc.createElement('img');
+            img.className = 'ng-zap-avatar';
+            img.src = item.avatar;
+            img.alt = '';
+            img.onerror = function () { zapEls.avatar.textContent = initials; };
+            zapEls.avatar.appendChild(img);
+        } else {
+            zapEls.avatar.textContent = initials;
+        }
+        zapEls.name.textContent = item.channel || item.login || '';
+        var mp = [];
+        if (item.game) mp.push(item.game);
+        if (item.viewers) mp.push(String(item.viewers));
+        zapEls.meta.textContent = mp.join('  •  ');
+        zapEls.pos.textContent = (idx + 1) + ' / ' + total;
+        setClass(zapEl, 'ng-show', true);
+        if (zapHideTimer) clearTimeout(zapHideTimer);
+        zapHideTimer = setTimeout(function () {
+            if (zapEl) setClass(zapEl, 'ng-show', false);
+        }, 2500);
+    }
 
-        var code = ev.keyCode || ev.which;
-        var LEFT = 37, UP = 38, RIGHT = 39, DOWN = 40, OK = 13, BACK = 461, ESC = 27, BS = 8;
-        var isBack = code === BACK || code === ESC || code === BS || code === 10009;
+    function zapChannel(dir) {
+        var c = core();
+        var list = (mockState && mockState.zapList) ? mockState.zapList : (c && c.getZapList ? c.getZapList() : []);
+        if (!list || !list.length) {
+            showPlayerToast(t('No live channels to zap', 'Нет каналов для переключения'));
+            return;
+        }
+        if (zapList.length !== list.length || zapIdx < 0 || zapIdx >= list.length) {
+            zapList = list;
+            var curId = (mockState && mockState.channel) || (c && c.getCurrentLiveId ? c.getCurrentLiveId() : '');
+            zapIdx = 0;
+            for (var i = 0; i < list.length; i++) {
+                if (list[i].login === curId || list[i].id === curId || list[i].channel === curId) {
+                    zapIdx = i;
+                    break;
+                }
+            }
+        }
+        zapIdx = (zapIdx + dir + list.length) % list.length;
+        var target = list[zapIdx];
+        showZapHud(target, zapIdx, list.length);
+        if (zapSwitchTimer) clearTimeout(zapSwitchTimer);
+        zapSwitchTimer = setTimeout(function () {
+            zapSwitchTimer = null;
+            if (mockState) {
+                mockState.channel = target.channel || target.login;
+                mockState.game = target.game || '';
+                if (isOpen) refresh();
+                return;
+            }
+            if (c && c.zapLive && target.raw) c.zapLive(target.raw);
+        }, 400);
+    }
 
-        if (!isOpen) {
-            if (code === OK || code === UP || code === DOWN || code === LEFT || code === RIGHT) {
-                ev.preventDefault();
-                ev.stopPropagation();
-                open();
+    function clearAutoSpeedTimer() {
+        if (autoSpeedTimer) { clearTimeout(autoSpeedTimer); autoSpeedTimer = null; }
+    }
+
+    function onStreamStart(mode, name) {
+        clearAutoSpeedTimer();
+        var kStr = String(mode || '') + '|' + String(name || '');
+        if (mode !== 'vod' && mode !== 'clip') {
+            updateMiniSpeed();
+            return;
+        }
+        if (lsGet('ng_remember_speed') !== '1' || lastAutoSpeedKey === kStr) {
+            updateMiniSpeed();
+            return;
+        }
+        var saved = parseFloat(lsGet('ng_last_speed') || '1');
+        var idx = SPEEDS.indexOf(saved);
+        if (idx < 0 || Math.abs(saved - 1) <= 0.01) {
+            updateMiniSpeed();
+            return;
+        }
+        lastAutoSpeedKey = kStr;
+        var tries = 0;
+        function pollApply() {
+            autoSpeedTimer = null;
+            tries++;
+            if (!isScene2Visible() || lastAutoSpeedKey !== kStr) return;
+            var v = doc.getElementById ? doc.getElementById('sttv_main') : null;
+            var st = null;
+            try { st = w.STTVSpeed && w.STTVSpeed.status ? w.STTVSpeed.status() : null; } catch (e) {}
+            var stType = st && st.stream ? st.stream.t : 0;
+            var ready = (!v || (v.readyState >= 2)) && (!st || stType === 2 || stType === 3);
+            if (!ready && tries < 24) {
+                autoSpeedTimer = setTimeout(pollApply, 350);
+                return;
+            }
+            var c = core();
+            var k = c && c.getKeys ? c.getKeys() : null;
+            if (c && k && c.callControl) c.callControl(k.speed, 'set', idx);
+            showPlayerToast(t('Speed ' + saved + '× restored', 'Скорость ' + saved + '× применена'));
+            updateMiniSpeed();
+        }
+        autoSpeedTimer = setTimeout(pollApply, 350);
+    }
+
+    function consumeEv(ev) {
+        if (w.NgInput && w.NgInput.consume) { w.NgInput.consume(ev); return; }
+        if (ev && ev.preventDefault) ev.preventDefault();
+        if (ev && ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+        else if (ev && ev.stopPropagation) ev.stopPropagation();
+    }
+
+    function handleInput(ev, info, isUp) {
+        var action = info && info.action ? info.action : '';
+        var isRepeat = !!(info && info.isRepeat);
+        var c = core();
+
+        // Media keys work even when OSD is closed
+        if (action === 'PLAY' || action === 'PAUSE' || action === 'PLAY_PAUSE') {
+            consumeEv(ev);
+            if (!isUp && !isRepeat) {
+                if (mockState) mockState.playing = !mockState.playing;
+                else if (c && c.togglePlay) c.togglePlay();
+                if (isOpen) refresh();
+            }
+            return;
+        }
+        if (action === 'STOP') {
+            consumeEv(ev);
+            if (!isUp && !isRepeat) {
+                close();
+                if (c && c.exitPlayer) c.exitPlayer();
+            }
+            return;
+        }
+        if (action === 'REWIND' || action === 'FAST_FORWARD') {
+            var snapM = getSnapshot();
+            if (snapM.mode === 'vod' || snapM.mode === 'clip') {
+                consumeEv(ev);
+                if (!isUp) {
+                    var step = getSeekStep(snapM.mode);
+                    var delta = action === 'REWIND' ? -step : step;
+                    if (mockState) mockState.cur = Math.max(0, Math.min(mockState.dur, mockState.cur + delta));
+                    else if (c && c.seekBy) c.seekBy(delta);
+                    if (!isOpen) open();
+                    else refresh();
+                }
             }
             return;
         }
 
-        ev.preventDefault();
-        ev.stopPropagation();
+        // Live Channel Zapping (Ch+ / Ch-, 427 / 428)
+        if ((action === 'CH_UP' || action === 'CH_DOWN') && !activeDrawer) {
+            var snapZ = getSnapshot();
+            if (snapZ.mode === 'live') {
+                consumeEv(ev);
+                if (!isUp && !isRepeat) zapChannel(action === 'CH_UP' ? 1 : -1);
+                return;
+            }
+        }
+
+        // LG Remote Color Hotkeys (403 Red, 404 Green, 405 Yellow, 406 Blue)
+        if (action === 'RED' || action === 'GREEN' || action === 'YELLOW' || action === 'BLUE') {
+            consumeEv(ev);
+            if (!isUp && !isRepeat) {
+                var snapC = getSnapshot();
+                var kc = c && c.getKeys ? c.getKeys() : null;
+                if (action === 'RED') {
+                    if (mockState) { mockState.chatShown = !mockState.chatShown; }
+                    else if (c && kc) c.callControl(kc.chat, 'enter');
+                    showPlayerToast(snapC.chatShown ? t('Chat hidden', 'Чат скрыт') : t('Chat shown', 'Чат показан'));
+                    if (isOpen) refresh();
+                } else if (action === 'GREEN') {
+                    if (snapC.mode === 'vod' || snapC.mode === 'clip') {
+                        if (!isOpen) open();
+                        openDrawer('speed');
+                    } else {
+                        showPlayerToast(t('Speed control is for VODs & Clips', 'Скорость доступна для записей и клипов'));
+                    }
+                } else if (action === 'YELLOW') {
+                    if (!isOpen) open();
+                    openDrawer('quality');
+                } else if (action === 'BLUE') {
+                    toggleStats();
+                    if (isOpen) refresh();
+                }
+            }
+            return;
+        }
+
+        if (!isOpen && !activeDrawer) {
+            if (action === 'BACK') {
+                consumeEv(ev);
+                if (!isUp && !isRepeat) {
+                    close();
+                    if (c && c.exitPlayer) c.exitPlayer();
+                }
+                return;
+            }
+            if (action === 'OK' || action === 'UP' || action === 'DOWN' || action === 'LEFT' || action === 'RIGHT') {
+                consumeEv(ev);
+                if (!isUp) open();
+            }
+            return;
+        }
+
+        if (!action) return;
+        consumeEv(ev);
+        if (isUp) return;
         scheduleAutoHide();
 
         if (activeDrawer) {
-            if (isBack) { closeDrawer(); return; }
-            if (code === UP) { drawerIndex = (drawerIndex - 1 + drawerItems.length) % drawerItems.length; updateFocus(); return; }
-            if (code === DOWN) { drawerIndex = (drawerIndex + 1) % drawerItems.length; updateFocus(); return; }
-            if (code === LEFT && drawerItems[drawerIndex] && drawerItems[drawerIndex].onLeft) { drawerItems[drawerIndex].onLeft(); refresh(); return; }
-            if (code === RIGHT && drawerItems[drawerIndex] && drawerItems[drawerIndex].onRight) { drawerItems[drawerIndex].onRight(); refresh(); return; }
-            if (code === OK && drawerItems[drawerIndex] && drawerItems[drawerIndex].onEnter) { drawerItems[drawerIndex].onEnter(); return; }
+            if (action === 'BACK') {
+                if (!isRepeat) closeDrawer();
+                return;
+            }
+            if (action === 'UP') {
+                if (drawerItems.length) drawerIndex = (drawerIndex - 1 + drawerItems.length) % drawerItems.length;
+                updateFocus();
+                return;
+            }
+            if (action === 'DOWN') {
+                if (drawerItems.length) drawerIndex = (drawerIndex + 1) % drawerItems.length;
+                updateFocus();
+                return;
+            }
+            if (action === 'LEFT' && drawerItems[drawerIndex] && drawerItems[drawerIndex].onLeft) {
+                drawerItems[drawerIndex].onLeft();
+                refreshDrawerPills();
+                refresh();
+                return;
+            }
+            if (action === 'RIGHT' && drawerItems[drawerIndex] && drawerItems[drawerIndex].onRight) {
+                drawerItems[drawerIndex].onRight();
+                refreshDrawerPills();
+                refresh();
+                return;
+            }
+            if (action === 'OK' && !isRepeat && drawerItems[drawerIndex] && drawerItems[drawerIndex].onEnter) {
+                drawerItems[drawerIndex].onEnter();
+                refreshDrawerPills();
+                return;
+            }
             return;
         }
 
-        if (isBack) { close(); return; }
+        if (action === 'BACK') {
+            if (!isRepeat) close();
+            return;
+        }
 
         if (activeZone === 'timeline') {
-            var c = core();
-            if (code === DOWN) { activeZone = 'dock'; updateFocus(); return; }
-            if (code === LEFT) { if (mockState) { mockState.cur = Math.max(0, mockState.cur - 15); } else if (c && c.seekBy) c.seekBy(-15); refresh(); return; }
-            if (code === RIGHT) { if (mockState) { mockState.cur = Math.min(mockState.dur, mockState.cur + 15); } else if (c && c.seekBy) c.seekBy(15); refresh(); return; }
-            if (code === OK) { if (c && c.togglePlay) c.togglePlay(); refresh(); return; }
+            if (action === 'DOWN') { activeZone = 'dock'; updateFocus(); return; }
+            if (action === 'LEFT') {
+                var sL = getSeekStep(getSnapshot().mode);
+                if (mockState) mockState.cur = Math.max(0, mockState.cur - sL);
+                else if (c && c.seekBy) c.seekBy(-sL);
+                refresh();
+                return;
+            }
+            if (action === 'RIGHT') {
+                var sR = getSeekStep(getSnapshot().mode);
+                if (mockState) mockState.cur = Math.min(mockState.dur, mockState.cur + sR);
+                else if (c && c.seekBy) c.seekBy(sR);
+                refresh();
+                return;
+            }
+            if (action === 'OK' && !isRepeat) {
+                if (mockState) mockState.playing = !mockState.playing;
+                else if (c && c.togglePlay) c.togglePlay();
+                refresh();
+                return;
+            }
             return;
         }
 
-        if (code === UP) {
+        if (action === 'UP') {
             var snap = getSnapshot();
             if ((snap.mode === 'vod' || snap.mode === 'clip') && snap.dur > 0) {
                 activeZone = 'timeline';
@@ -761,23 +1322,34 @@
             }
             return;
         }
-        if (code === LEFT) {
-            dockIndex = (dockIndex - 1 + dockItems.length) % dockItems.length;
+        if (action === 'LEFT') {
+            if (dockItems.length) dockIndex = (dockIndex - 1 + dockItems.length) % dockItems.length;
             updateFocus();
             return;
         }
-        if (code === RIGHT) {
-            dockIndex = (dockIndex + 1) % dockItems.length;
+        if (action === 'RIGHT') {
+            if (dockItems.length) dockIndex = (dockIndex + 1) % dockItems.length;
             updateFocus();
             return;
         }
-        if (code === OK && dockItems[dockIndex]) {
+        if (action === 'OK' && !isRepeat && dockItems[dockIndex]) {
             if (!dockItems[dockIndex].disabled && dockItems[dockIndex].action) dockItems[dockIndex].action();
         }
     }
 
-    if (doc.addEventListener) {
-        doc.addEventListener('keydown', onKeyDown, true);
+    function onKeyDownFallback(ev) {
+        if (!hasClass(root, 'ng-ui')) return;
+        var tag = ev.target && ev.target.tagName ? ev.target.tagName.toUpperCase() : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        if (!isScene2Visible() || (!activeDrawer && hasBlockingOverlay())) return;
+        var code = ev.keyCode || ev.which;
+        var action = code === 461 || code === 113 || code === 27 || code === 8 || code === 10009 ? 'BACK'
+            : code === 13 ? 'OK' : code === 37 ? 'LEFT' : code === 38 ? 'UP' : code === 39 ? 'RIGHT' : code === 40 ? 'DOWN' : '';
+        if (action) handleInput(ev, { action: action, code: code, isRepeat: !!ev.repeat }, false);
+    }
+
+    if (!w.NgInput && doc.addEventListener) {
+        doc.addEventListener('keydown', onKeyDownFallback, true);
     }
 
     w.NgPlayer = {
@@ -785,6 +1357,14 @@
         close: close,
         openDrawer: openDrawer,
         closeDrawer: closeDrawer,
+        onStreamStart: onStreamStart,
+        showZapHud: showZapHud,
+        hideZapHud: function () { if (zapEl) setClass(zapEl, 'ng-show', false); },
+        showPlayerToast: showPlayerToast,
+        updateMiniSpeed: updateMiniSpeed,
+        hasActiveDrawer: function () { return !!activeDrawer; },
+        isMockActive: function () { return !!(mockState && mockState.scene2); },
+        handleInput: handleInput,
         refresh: refresh,
         formatTime: formatTime,
         setMockState: function (st) { mockState = st || null; if (st) { open(); } else { close(); } },
@@ -794,7 +1374,13 @@
                 zone: activeZone,
                 dockIndex: dockIndex,
                 drawer: activeDrawer,
-                drawerIndex: drawerIndex
+                drawerIndex: drawerIndex,
+                zapVisible: !!(zapEl && hasClass(zapEl, 'ng-show')),
+                zapIdx: zapIdx,
+                miniSpeedVisible: !!(miniSpeedEl && hasClass(miniSpeedEl, 'ng-show')),
+                statsEnabled: statsEnabled,
+                statsVisible: !!(els.stats && hasClass(els.stats, 'ng-osd-stats-on')),
+                toastText: toastEl && hasClass(toastEl, 'ng-show') ? toastEl.textContent : ''
             };
         }
     };

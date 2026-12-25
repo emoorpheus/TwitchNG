@@ -72,6 +72,13 @@
     var mockData = null;
     var okDownTimer = null;
     var okLongFired = false;
+    var okPendingIdx = -1;
+    var lastContentZone = 'grid';
+    var lastFocusedEl = null;
+    var cachedRowStep = 0;
+    var cachedGridRow = -1;
+    var scrollRafId = 0;
+    var hydrateTimer = null;
     var clockTimer = null;
     var authState = null;
 
@@ -99,6 +106,34 @@
         var on = isUiActive();
         setClass(root, 'ng-shell-ready', on);
         if (appEl) appEl.style.display = on ? '' : 'none';
+    }
+
+    function cancelOkTimer() {
+        if (okDownTimer) { clearTimeout(okDownTimer); okDownTimer = null; }
+        okLongFired = false;
+        okPendingIdx = -1;
+    }
+
+    function restoreContentFocus() {
+        var target = lastContentZone || 'grid';
+        if (route === 'settings') {
+            focusZone = (target === 'set-rows' && activeFocusNodes.setRows.length) ? 'set-rows' : 'set-cats';
+        } else if (route === 'search') {
+            if (target === 'tabs' && activeFocusNodes.tabs.length) focusZone = 'tabs';
+            else if (target === 'grid' && activeFocusNodes.grid.length) focusZone = 'grid';
+            else focusZone = 'header';
+        } else if (activeFocusNodes.grid.length && target === 'grid') {
+            focusZone = 'grid';
+        } else if (activeFocusNodes.tabs.length) {
+            focusZone = 'tabs';
+        } else if (activeFocusNodes.hub.length) {
+            focusZone = 'hub';
+        } else if (activeFocusNodes.header.length) {
+            focusZone = 'header';
+        } else {
+            focusZone = 'grid';
+        }
+        applyFocus();
     }
 
     function isBlockedByOtherLayer() {
@@ -197,6 +232,80 @@
         appEl.appendChild(ui.drawer);
         appEl.appendChild(ui.modalWrap);
 
+        // Stop Magic Remote pointer/click events inside #ng_app from leaking into legacy M4.onclick
+        if (appEl.addEventListener) {
+            var stopAppPtr = function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); };
+            appEl.addEventListener('click', stopAppPtr, false);
+            appEl.addEventListener('mousedown', stopAppPtr, false);
+            appEl.addEventListener('mousemove', stopAppPtr, false);
+            appEl.addEventListener('click', function (ev) {
+                var tgt = ev && ev.target;
+                if (tgt && tgt.tagName && String(tgt.tagName).toUpperCase() === 'BUTTON' && typeof tgt.blur === 'function') {
+                    try { tgt.blur(); } catch (e) {}
+                }
+            }, false);
+
+            // Throttled Magic Remote wheel scrolling across grids, side menu, drawers & settings
+            var lastWheelAt = 0;
+            appEl.addEventListener('wheel', function (ev) {
+                if (!isUiActive() || modalKind) return;
+                var dy = ev.deltaY || 0;
+                if (!dy) return;
+                var nowT = Date.now();
+                if (nowT - lastWheelAt < 90) { if (ev.preventDefault) ev.preventDefault(); return; }
+                lastWheelAt = nowT;
+                if (ev.preventDefault) ev.preventDefault();
+                if (ev.stopPropagation) ev.stopPropagation();
+                var dir = dy > 0 ? 1 : -1;
+                if (drawerOpen) {
+                    if (drawerItems.length) {
+                        drawerIndex = (drawerIndex + dir + drawerItems.length) % drawerItems.length;
+                        applyFocus();
+                    }
+                    return;
+                }
+                if (navOpen) {
+                    navIndex = Math.max(0, Math.min(navEntries.length - 1, navIndex + dir));
+                    focusZone = 'nav';
+                    applyFocus();
+                    return;
+                }
+                if (route === 'settings') {
+                    var tgt = ev.target;
+                    var inCats = false;
+                    while (tgt && tgt !== appEl) {
+                        if (hasClass(tgt, 'ng-set-cats')) { inCats = true; break; }
+                        tgt = tgt.parentNode;
+                    }
+                    if (inCats) {
+                        var cats = S.getCategories();
+                        setCatIndex = Math.max(0, Math.min(cats.length - 1, setCatIndex + dir));
+                        setRowIndex = 0;
+                        focusZone = 'set-cats';
+                        render();
+                    } else {
+                        var rItems = S.getCategories()[setCatIndex].items;
+                        setRowIndex = Math.max(0, Math.min(rItems.length - 1, setRowIndex + dir));
+                        focusZone = 'set-rows';
+                        applyFocus();
+                    }
+                    return;
+                }
+                if (activeFocusNodes.grid.length) {
+                    var nextIdx = Math.max(0, Math.min(activeFocusNodes.grid.length - 1, gridIndex + dir * gridCols));
+                    if (nextIdx !== gridIndex) {
+                        gridIndex = nextIdx;
+                        focusZone = 'grid';
+                        applyFocus();
+                        var c = core();
+                        if (c && !mockData && dir > 0 && gridIndex >= activeFocusNodes.grid.length - gridCols * 2) {
+                            c.loadMore(getScreenKeyForRoute());
+                        }
+                    }
+                }
+            }, { passive: false });
+        }
+
         scene1.appendChild(appEl);
         updateClock();
         if (!clockTimer) clockTimer = setInterval(updateClock, 15000);
@@ -238,6 +347,8 @@
             }
             item.appendChild(make('span', 'ng-nav-label', opts.label));
             item.onclick = function () {
+                navIndex = navEntries.indexOf(opts);
+                if (navIndex < 0) navIndex = 0;
                 setNavOpen(false);
                 if (opts.action) opts.action();
             };
@@ -269,6 +380,9 @@
     }
 
     function setNavOpen(open) {
+        if (open && !navOpen && focusZone !== 'nav' && focusZone !== 'drawer' && focusZone !== 'modal') {
+            lastContentZone = focusZone;
+        }
         navOpen = !!open;
         if (ui.nav) setClass(ui.nav, 'ng-open', navOpen);
         if (ui.navScrim) setClass(ui.navScrim, 'ng-open', navOpen);
@@ -417,6 +531,7 @@
             row.appendChild(right);
             (function (idx) {
                 row.onclick = function () {
+                    drawerIndex = idx;
                     var item = drawerItems[idx];
                     if (item && item.action) item.action();
                 };
@@ -474,7 +589,7 @@
         openDrawer(item.channel || item.displayName || item.name || '', item.title || item.game || '', acts);
     }
 
-    function openModal(kind) {
+    function openModal(kind, opts) {
         modalKind = kind;
         modalIndex = 0;
         modalBtns = [];
@@ -482,7 +597,26 @@
         ui.modalCard.innerHTML = '';
         setClass(ui.modalCard, 'ng-modal-left', kind === 'about' || kind === 'news' || kind === 'controls');
 
-        if (kind === 'exit') {
+        if (kind === 'confirm' && opts) {
+            ui.modalCard.appendChild(make('div', 'ng-modal-title', opts.title || ''));
+            if (opts.sub) ui.modalCard.appendChild(make('div', 'ng-panel-sub', opts.sub));
+            var cBtns = make('div', 'ng-modal-btns');
+            var cDefs = [
+                { label: tr('Cancel', 'Отмена'), fn: closeModal },
+                { label: opts.confirmLabel || tr('Confirm', 'Подтвердить'), fn: function () { closeModal(); if (opts.onConfirm) opts.onConfirm(); } }
+            ];
+            for (var cj = 0; cj < cDefs.length; cj++) {
+                (function (d) {
+                    var b = make('button', 'ng-modal-btn', d.label);
+                    b.type = 'button';
+                    b.onclick = d.fn;
+                    cBtns.appendChild(b);
+                    activeFocusNodes.modal.push(b);
+                    modalBtns.push(d);
+                })(cDefs[cj]);
+            }
+            ui.modalCard.appendChild(cBtns);
+        } else if (kind === 'exit') {
             ui.modalCard.appendChild(make('div', 'ng-modal-title', tr('Are you sure you want to exit Twitch NG?', 'Вы хотите выйти из Twitch NG?')));
             var btns = make('div', 'ng-modal-btns');
             var defs = [
@@ -504,30 +638,48 @@
             ui.modalCard.appendChild(btns);
         } else if (kind === 'about') {
             var ah = make('div', '');
+            var ver = (w.TwitchNG && w.TwitchNG.version) || '2.0.0';
             if (w.TwitchNG && w.TwitchNG.aboutHtml) ah.innerHTML = w.TwitchNG.aboutHtml();
-            else ah.textContent = 'Twitch NG 1.1.1';
+            else ah.textContent = 'Twitch NG ' + ver;
+            var rtEl = ah.querySelector ? ah.querySelector('#about_runningtime') : null;
+            if (rtEl) {
+                rtEl.removeAttribute('id');
+                var ms = (core() && core().getRunTimeMs) ? core().getRunTimeMs() : 0;
+                var sec = Math.max(0, Math.floor(ms / 1000));
+                var hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60), ss = sec % 60;
+                var fmt = (hh > 0 ? hh + 'h ' : '') + (mm < 10 ? '0' : '') + mm + 'm ' + (ss < 10 ? '0' : '') + ss + 's';
+                rtEl.textContent = tr('Running time: ', 'Время работы: ') + fmt;
+            }
             ui.modalCard.appendChild(ah);
         } else if (kind === 'news') {
             var nh = make('div', '');
+            var verN = (w.TwitchNG && w.TwitchNG.version) || '2.0.0';
             if (w.TwitchNG && w.TwitchNG.newsHtml) nh.innerHTML = w.TwitchNG.newsHtml();
-            else nh.textContent = tr("What's new — Twitch NG 1.1.1", 'Что нового — Twitch NG 1.1.1');
+            else nh.textContent = tr("What's new — Twitch NG " + verN, 'Что нового — Twitch NG ' + verN);
             ui.modalCard.appendChild(nh);
         } else if (kind === 'controls') {
             ui.modalCard.appendChild(make('div', 'ng-modal-title', tr('Remote controls', 'Управление с пульта')));
             var cg = make('div', 'ng-controls-grid');
             var rows = [
-                ['OK', tr('Open stream / select item', 'Открыть / выбрать')],
-                [tr('Hold OK', 'Удерж. OK'), tr('Card options drawer', 'Меню действий карточки')],
-                [tr('Back', 'Назад'), tr('Previous screen / nav menu / exit', 'Назад / меню / выход')],
-                ['◀ ▶ ▲ ▼', tr('Navigate grids, tabs & drawers', 'Навигация по сеткам и шторкам')],
-                [tr('OK (Player)', 'OK (Плеер)'), tr('Show cinema player OSD', 'Показать интерфейс плеера')],
-                [tr('▲ (VOD)', '▲ (Запись)'), tr('Focus timeline scrubber', 'Перейти на полосу перемотки')]
+                { key: 'OK', txt: tr('Open stream / select item', 'Открыть / выбрать') },
+                { key: tr('Hold OK', 'Удерж. OK'), txt: tr('Card options drawer', 'Меню действий карточки') },
+                { key: tr('Back', 'Назад'), txt: tr('Previous screen / nav menu / exit', 'Назад / меню / выход') },
+                { key: '◀ ▶ ▲ ▼', txt: tr('Navigate grids, tabs & drawers', 'Навигация по сеткам и шторкам') },
+                { key: 'CH+ / CH−', txt: tr('Next / previous live channel', 'Следующий / предыдущий канал в эфире') },
+                { key: tr('▲ (VOD / Clip)', '▲ (VOD / Клип)'), txt: tr('Focus timeline scrubber', 'Перейти на полосу перемотки') },
+                { key: tr('Red', 'Красная'), dot: 'ng-ctrl-dot-red', txt: tr('Toggle chat (Player) / options', 'Показать / скрыть чат в плеере') },
+                { key: tr('Green', 'Зелёная'), dot: 'ng-ctrl-dot-green', txt: tr('Playback speed (VOD / Clip)', 'Скорость воспроизведения (VOD / Клип)') },
+                { key: tr('Yellow', 'Жёлтая'), dot: 'ng-ctrl-dot-yellow', txt: tr('Video quality drawer', 'Меню качества видео') },
+                { key: tr('Blue', 'Синяя'), dot: 'ng-ctrl-dot-blue', txt: tr('Toggle playback stats', 'Статистика потока') }
             ];
             var ci;
             for (ci = 0; ci < rows.length; ci++) {
                 var rr = make('div', 'ng-ctrl-row');
-                rr.appendChild(make('div', 'ng-ctrl-key', rows[ci][0]));
-                rr.appendChild(make('div', '', rows[ci][1]));
+                var rk = make('div', 'ng-ctrl-key', '');
+                if (rows[ci].dot) rk.appendChild(make('span', 'ng-ctrl-dot ' + rows[ci].dot));
+                rk.appendChild(doc.createTextNode(rows[ci].key));
+                rr.appendChild(rk);
+                rr.appendChild(make('div', '', rows[ci].txt));
                 cg.appendChild(rr);
             }
             ui.modalCard.appendChild(cg);
@@ -566,7 +718,27 @@
         }
 
         var rowCol = make('div', 'ng-set-rows');
+        ui.setRowCol = rowCol;
+        renderSettingsRowsOnly();
+
+        wrap.appendChild(catCol);
+        wrap.appendChild(rowCol);
+        ui.body.appendChild(wrap);
+    }
+
+    function renderSettingsRowsOnly() {
+        var cats = S.getCategories();
+        if (setCatIndex >= cats.length) setCatIndex = 0;
+        var activeCat = cats[setCatIndex];
+        var i;
+        for (i = 0; i < activeFocusNodes.setCats.length; i++) {
+            setClass(activeFocusNodes.setCats[i], 'ng-active', i === setCatIndex);
+        }
+        var rowCol = ui.setRowCol;
+        if (!rowCol) return;
+        rowCol.innerHTML = '';
         activeFocusNodes.setRows = [];
+        var frag = doc.createDocumentFragment ? doc.createDocumentFragment() : rowCol;
         var rItem, rowEl, txt, st;
         for (i = 0; i < activeCat.items.length; i++) {
             rItem = activeCat.items[i];
@@ -587,17 +759,14 @@
                 rowEl.onclick = function () {
                     setRowIndex = idx;
                     focusZone = 'set-rows';
-                    S.activateItem(item, openSettingsPicker, render);
+                    S.activateItem(item, openSettingsPicker, renderSettingsRowsOnly, function (cfg) { openModal('confirm', cfg); });
                 };
             })(rItem, i);
-            rowCol.appendChild(rowEl);
+            frag.appendChild(rowEl);
             activeFocusNodes.setRows.push(rowEl);
         }
+        if (frag !== rowCol) rowCol.appendChild(frag);
         if (setRowIndex >= activeCat.items.length) setRowIndex = 0;
-
-        wrap.appendChild(catCol);
-        wrap.appendChild(rowCol);
-        ui.body.appendChild(wrap);
     }
 
     function openSettingsPicker(cfg) {
@@ -682,7 +851,20 @@
         ui.searchSlot.innerHTML = '';
         ui.tabs.innerHTML = '';
         ui.tabsRight.innerHTML = '';
+        if (hydrateTimer) { clearTimeout(hydrateTimer); hydrateTimer = null; }
+        if (ui.body && ui.body.querySelectorAll) {
+            var oldImgs = ui.body.querySelectorAll('img');
+            var oi;
+            for (oi = 0; oi < oldImgs.length; oi++) {
+                try {
+                    if (!oldImgs[oi].complete && oldImgs[oi].src) oldImgs[oi].src = '';
+                } catch (eImg) {}
+            }
+        }
         ui.body.innerHTML = '';
+        cachedRowStep = 0;
+        cachedGridRow = -1;
+        lastFocusedEl = null;
         ui.subtitle.textContent = '';
         ui.updated.textContent = '';
         setClass(ui.body, 'ng-body-grid', false);
@@ -980,11 +1162,12 @@
         var track = make('div', 'ng-grid-track ng-grid-' + gridCols);
         ui.gridTrack = track;
         currentItems = items;
-        var k, node;
+        var k, node, eager;
         for (k = 0; k < items.length; k++) {
-            if (items[k].kind === 'game') node = B.renderGameCard(doc, items[k]);
+            eager = (k < gridCols * 2);
+            if (items[k].kind === 'game') node = B.renderGameCard(doc, items[k], eager);
             else if (items[k].kind === 'channel') node = B.renderChannelCard(doc, items[k]);
-            else node = B.renderStreamCard(doc, items[k]);
+            else node = B.renderStreamCard(doc, items[k], eager);
             (function (idx, item) {
                 node.onclick = function () { gridIndex = idx; focusZone = 'grid'; playOrOpenItem(item); };
             })(k, items[k]);
@@ -995,6 +1178,31 @@
         ui.body.appendChild(track);
         if (gridIndex >= activeFocusNodes.grid.length) gridIndex = Math.max(0, activeFocusNodes.grid.length - 1);
         applyFocus();
+        hydrateTimer = setTimeout(function () {
+            hydrateTimer = null;
+            hydrateVisibleImages(Math.floor(gridIndex / gridCols));
+        }, 350);
+    }
+
+    function hydrateVisibleImages(centerRow) {
+        if (!activeFocusNodes.grid.length || !gridCols) return;
+        var startRow = Math.max(0, centerRow - 1);
+        var endRow = centerRow + 2;
+        var i0 = startRow * gridCols;
+        var i1 = Math.min(activeFocusNodes.grid.length, (endRow + 1) * gridCols);
+        var i, card, imgs, j, ds;
+        for (i = i0; i < i1; i++) {
+            card = activeFocusNodes.grid[i];
+            if (!card || !card.querySelectorAll) continue;
+            imgs = card.querySelectorAll('img[data-ng-src]');
+            for (j = 0; j < imgs.length; j++) {
+                ds = imgs[j].getAttribute('data-ng-src');
+                if (ds) {
+                    imgs[j].src = ds;
+                    imgs[j].removeAttribute('data-ng-src');
+                }
+            }
+        }
     }
 
     function clearFocusClasses(arr) {
@@ -1002,43 +1210,73 @@
         for (i = 0; i < arr.length; i++) setClass(arr[i], 'ng-focused', false);
     }
 
+    function deferScrollIntoView(el) {
+        if (!el || !el.scrollIntoView) return;
+        var run = function () {
+            try { el.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+        };
+        if (w.requestAnimationFrame) w.requestAnimationFrame(run);
+        else run();
+    }
+
     function scrollGridToFocused() {
         if (!ui.gridTrack || !activeFocusNodes.grid.length || route === 'settings' || route === 'user') return;
         var row = Math.floor(gridIndex / gridCols);
-        var card = activeFocusNodes.grid[0];
-        var h = card && card.getBoundingClientRect ? card.getBoundingClientRect().height : 0;
-        var bodyH = ui.body && ui.body.getBoundingClientRect ? ui.body.getBoundingClientRect().height : 0;
-        if (!h || !bodyH) return;
-        var gap = Math.round(w.innerHeight * (gridCols === 5 ? 0.020 : 0.026));
-        var step = h + gap;
-        var y = Math.max(0, row * step);
-        if (row <= 0) y = 0;
-        else if (y > (Math.ceil(activeFocusNodes.grid.length / gridCols) - 1) * step) y = 0;
+        if (row === cachedGridRow && cachedRowStep > 0) return;
+        if (!cachedRowStep) {
+            var card = activeFocusNodes.grid[0];
+            var h = card && card.offsetHeight ? card.offsetHeight : (card && card.getBoundingClientRect ? card.getBoundingClientRect().height : 0);
+            if (!h) return;
+            var gap = Math.round(w.innerHeight * (gridCols === 5 ? 0.020 : 0.026));
+            cachedRowStep = h + gap;
+        }
+        var maxRows = Math.max(0, Math.ceil(activeFocusNodes.grid.length / gridCols) - 1);
+        var y = row <= 0 ? 0 : Math.min(row, maxRows) * cachedRowStep;
+        cachedGridRow = row;
         ui.gridTrack.style.transform = 'translate3d(0, ' + (-y) + 'px, 0)';
+        hydrateVisibleImages(row);
     }
 
     function applyFocus() {
-        var keys = ['nav', 'header', 'hub', 'tabs', 'grid', 'setCats', 'setRows', 'drawer', 'modal'];
-        for (var i = 0; i < keys.length; i++) clearFocusClasses(activeFocusNodes[keys[i]]);
+        if (lastFocusedEl) {
+            setClass(lastFocusedEl, 'ng-focused', false);
+            lastFocusedEl = null;
+        }
 
-        if (focusZone === 'nav' && activeFocusNodes.nav[navIndex]) setClass(activeFocusNodes.nav[navIndex], 'ng-focused', true);
-        else if (focusZone === 'header' && activeFocusNodes.header[headerIndex]) setClass(activeFocusNodes.header[headerIndex], 'ng-focused', true);
-        else if (focusZone === 'hub' && activeFocusNodes.hub[hubIndex]) setClass(activeFocusNodes.hub[hubIndex], 'ng-focused', true);
-        else if (focusZone === 'tabs' && activeFocusNodes.tabs[tabIndex]) setClass(activeFocusNodes.tabs[tabIndex], 'ng-focused', true);
-        else if (focusZone === 'grid' && activeFocusNodes.grid[gridIndex]) {
-            setClass(activeFocusNodes.grid[gridIndex], 'ng-focused', true);
+        var nextEl = null;
+        if (focusZone === 'nav' && activeFocusNodes.nav[navIndex]) {
+            nextEl = activeFocusNodes.nav[navIndex];
+            deferScrollIntoView(nextEl);
+        } else if (focusZone === 'header' && activeFocusNodes.header[headerIndex]) {
+            lastContentZone = 'header';
+            nextEl = activeFocusNodes.header[headerIndex];
+        } else if (focusZone === 'hub' && activeFocusNodes.hub[hubIndex]) {
+            lastContentZone = 'hub';
+            nextEl = activeFocusNodes.hub[hubIndex];
+        } else if (focusZone === 'tabs' && activeFocusNodes.tabs[tabIndex]) {
+            lastContentZone = 'tabs';
+            nextEl = activeFocusNodes.tabs[tabIndex];
+        } else if (focusZone === 'grid' && activeFocusNodes.grid[gridIndex]) {
+            lastContentZone = 'grid';
+            nextEl = activeFocusNodes.grid[gridIndex];
             scrollGridToFocused();
         } else if (focusZone === 'set-cats' && activeFocusNodes.setCats[setCatIndex]) {
-            setClass(activeFocusNodes.setCats[setCatIndex], 'ng-focused', true);
+            lastContentZone = 'set-cats';
+            nextEl = activeFocusNodes.setCats[setCatIndex];
         } else if (focusZone === 'set-rows' && activeFocusNodes.setRows[setRowIndex]) {
-            setClass(activeFocusNodes.setRows[setRowIndex], 'ng-focused', true);
-            if (activeFocusNodes.setRows[setRowIndex].scrollIntoView) {
-                try { activeFocusNodes.setRows[setRowIndex].scrollIntoView({ block: 'nearest' }); } catch (e) {}
-            }
+            lastContentZone = 'set-rows';
+            nextEl = activeFocusNodes.setRows[setRowIndex];
+            if (setRowIndex > 0) deferScrollIntoView(nextEl);
         } else if (focusZone === 'drawer' && activeFocusNodes.drawer[drawerIndex]) {
-            setClass(activeFocusNodes.drawer[drawerIndex], 'ng-focused', true);
+            nextEl = activeFocusNodes.drawer[drawerIndex];
+            if (drawerIndex > 0) deferScrollIntoView(nextEl);
         } else if (focusZone === 'modal' && activeFocusNodes.modal[modalIndex]) {
-            setClass(activeFocusNodes.modal[modalIndex], 'ng-focused', true);
+            nextEl = activeFocusNodes.modal[modalIndex];
+        }
+
+        if (nextEl) {
+            setClass(nextEl, 'ng-focused', true);
+            lastFocusedEl = nextEl;
         }
     }
 
@@ -1048,56 +1286,99 @@
         if (activeFocusNodes.header.length) { focusZone = 'header'; return; }
     }
 
-    function onKeyDown(ev) {
-        if (!isUiActive() || isBlockedByOtherLayer()) return;
-        var tag = ev.target && ev.target.tagName ? ev.target.tagName.toUpperCase() : '';
-        var code = ev.keyCode || ev.which;
-        var LEFT = 37, UP = 38, RIGHT = 39, DOWN = 40, OK = 13;
-        var isBack = code === 461 || code === 27 || code === 8 || code === 10009;
-        var isMenu = code === 77 || code === 73 || code === 457 || code === 403;
+    function consumeEv(ev) {
+        if (w.NgInput && w.NgInput.consume) { w.NgInput.consume(ev); return; }
+        if (ev && ev.preventDefault) ev.preventDefault();
+        if (ev && ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+        else if (ev && ev.stopPropagation) ev.stopPropagation();
+    }
 
-        if (tag === 'INPUT' || tag === 'TEXTAREA') {
-            if (code === DOWN) { ev.target.blur(); focusZone = activeFocusNodes.tabs.length ? 'tabs' : 'grid'; applyFocus(); }
+    function onSearchInputExit(action) {
+        if (action === 'DOWN') {
+            focusZone = activeFocusNodes.tabs.length ? 'tabs' : (activeFocusNodes.grid.length ? 'grid' : 'header');
+        } else {
+            focusZone = 'header';
+        }
+        applyFocus();
+    }
+
+    function onReturnFromPlayer() {
+        cancelOkTimer();
+        modalKind = '';
+        if (ui.modalWrap) setClass(ui.modalWrap, 'ng-open', false);
+        drawerOpen = false;
+        if (ui.drawerBackdrop) setClass(ui.drawerBackdrop, 'ng-open', false);
+        if (ui.drawer) setClass(ui.drawer, 'ng-open', false);
+        setNavOpen(false);
+        syncActiveClass();
+        var c = core();
+        if (c && !mockData && route === 'home' && !currentItems.length && c.loadScreen) {
+            c.loadScreen(getScreenKeyForRoute(), false);
+        }
+        restoreContentFocus();
+    }
+
+    function handleInput(ev, info, isUp) {
+        var action = info && info.action ? info.action : '';
+        var isRepeat = !!(info && info.isRepeat);
+        if (!action) return;
+
+        consumeEv(ev);
+
+        if (isUp) {
+            if (action === 'OK' && okDownTimer) {
+                var idx = okPendingIdx;
+                var wasLong = okLongFired;
+                cancelOkTimer();
+                if (!wasLong && focusZone === 'grid' && idx >= 0 && currentItems[idx] && !drawerOpen && !modalKind) {
+                    playOrOpenItem(currentItems[idx]);
+                }
+            }
             return;
         }
 
-        ev.preventDefault();
-        ev.stopPropagation();
+        if (action !== 'OK') cancelOkTimer();
 
         if (modalKind) {
-            if (isBack) { closeModal(); return; }
-            if (modalKind === 'exit') {
-                if (code === LEFT) { modalIndex = (modalIndex - 1 + modalBtns.length) % modalBtns.length; applyFocus(); }
-                else if (code === RIGHT) { modalIndex = (modalIndex + 1) % modalBtns.length; applyFocus(); }
-                else if (code === OK && modalBtns[modalIndex]) { modalBtns[modalIndex].fn(); }
-            } else if (code === OK) { closeModal(); }
+            if (action === 'BACK') { if (!isRepeat) closeModal(); return; }
+            if (modalKind === 'exit' || modalKind === 'confirm') {
+                if (action === 'LEFT') { modalIndex = (modalIndex - 1 + modalBtns.length) % modalBtns.length; applyFocus(); }
+                else if (action === 'RIGHT') { modalIndex = (modalIndex + 1) % modalBtns.length; applyFocus(); }
+                else if (action === 'OK' && !isRepeat && modalBtns[modalIndex]) { modalBtns[modalIndex].fn(); }
+            } else if (action === 'OK' && !isRepeat) { closeModal(); }
             return;
         }
 
         if (drawerOpen) {
-            if (isBack) { closeDrawer(); return; }
-            if (code === UP) { drawerIndex = (drawerIndex - 1 + drawerItems.length) % drawerItems.length; applyFocus(); }
-            else if (code === DOWN) { drawerIndex = (drawerIndex + 1) % drawerItems.length; applyFocus(); }
-            else if (code === OK && drawerItems[drawerIndex] && drawerItems[drawerIndex].action) { drawerItems[drawerIndex].action(); }
+            if (action === 'BACK') { if (!isRepeat) closeDrawer(); return; }
+            if (action === 'UP') { if (drawerItems.length) drawerIndex = (drawerIndex - 1 + drawerItems.length) % drawerItems.length; applyFocus(); }
+            else if (action === 'DOWN') { if (drawerItems.length) drawerIndex = (drawerIndex + 1) % drawerItems.length; applyFocus(); }
+            else if (action === 'OK' && !isRepeat && drawerItems[drawerIndex] && drawerItems[drawerIndex].action) { drawerItems[drawerIndex].action(); }
             return;
         }
 
-        if (isMenu && focusZone === 'grid' && currentItems[gridIndex] && !currentItems[gridIndex]._action) {
+        if ((action === 'MENU' || action === 'RED') && focusZone === 'grid' && currentItems[gridIndex] && !currentItems[gridIndex]._action) {
             openCardContext(currentItems[gridIndex]);
             return;
         }
 
-        if (focusZone === 'nav') {
-            if (isBack) { setNavOpen(false); openModal('exit'); return; }
-            if (code === UP) { navIndex = Math.max(0, navIndex - 1); applyFocus(); }
-            else if (code === DOWN) { navIndex = Math.min(navEntries.length - 1, navIndex + 1); applyFocus(); }
-            else if (code === RIGHT) { setNavOpen(false); focusZone = route === 'settings' ? 'set-cats' : (activeFocusNodes.grid.length ? 'grid' : 'tabs'); applyFocus(); }
-            else if (code === OK && navEntries[navIndex]) { setNavOpen(false); navEntries[navIndex].action(); }
+        if (navOpen || focusZone === 'nav') {
+            if (action === 'BACK') {
+                if (!isRepeat) { setNavOpen(false); restoreContentFocus(); }
+                return;
+            }
+            if (action === 'UP') { navIndex = Math.max(0, navIndex - 1); applyFocus(); }
+            else if (action === 'DOWN') { navIndex = Math.min(navEntries.length - 1, navIndex + 1); applyFocus(); }
+            else if (action === 'RIGHT') { setNavOpen(false); restoreContentFocus(); }
+            else if (action === 'OK' && !isRepeat && navEntries[navIndex]) { setNavOpen(false); navEntries[navIndex].action(); }
             return;
         }
 
-        if (isBack) {
+        if (action === 'BACK') {
+            if (isRepeat) return;
+            if (focusZone === 'set-rows') { focusZone = 'set-cats'; applyFocus(); return; }
             if (popHistory()) return;
+            if (route !== 'home') { go('home'); return; }
             setNavOpen(true);
             focusZone = 'nav';
             applyFocus();
@@ -1106,32 +1387,32 @@
 
         if (focusZone === 'set-cats') {
             var cats = S.getCategories();
-            if (code === UP) { setCatIndex = Math.max(0, setCatIndex - 1); setRowIndex = 0; render(); }
-            else if (code === DOWN) { setCatIndex = Math.min(cats.length - 1, setCatIndex + 1); setRowIndex = 0; render(); }
-            else if (code === LEFT) { setNavOpen(true); focusZone = 'nav'; applyFocus(); }
-            else if (code === RIGHT || code === OK) { focusZone = 'set-rows'; applyFocus(); }
+            if (action === 'UP') { setCatIndex = Math.max(0, setCatIndex - 1); setRowIndex = 0; renderSettingsRowsOnly(); applyFocus(); }
+            else if (action === 'DOWN') { setCatIndex = Math.min(cats.length - 1, setCatIndex + 1); setRowIndex = 0; renderSettingsRowsOnly(); applyFocus(); }
+            else if (action === 'LEFT') { setNavOpen(true); focusZone = 'nav'; applyFocus(); }
+            else if (action === 'RIGHT' || (action === 'OK' && !isRepeat)) { focusZone = 'set-rows'; applyFocus(); }
             return;
         }
 
         if (focusZone === 'set-rows') {
             var items = S.getCategories()[setCatIndex].items;
-            if (code === UP) { setRowIndex = Math.max(0, setRowIndex - 1); applyFocus(); }
-            else if (code === DOWN) { setRowIndex = Math.min(items.length - 1, setRowIndex + 1); applyFocus(); }
-            else if (code === LEFT) { focusZone = 'set-cats'; applyFocus(); }
-            else if (code === OK) { S.activateItem(items[setRowIndex], openSettingsPicker, render); }
+            if (action === 'UP') { setRowIndex = Math.max(0, setRowIndex - 1); applyFocus(); }
+            else if (action === 'DOWN') { setRowIndex = Math.min(items.length - 1, setRowIndex + 1); applyFocus(); }
+            else if (action === 'LEFT') { focusZone = 'set-cats'; applyFocus(); }
+            else if (action === 'OK' && !isRepeat) { S.activateItem(items[setRowIndex], openSettingsPicker, function () { renderSettingsRowsOnly(); applyFocus(); }, function (cfg) { openModal('confirm', cfg); }); }
             return;
         }
 
         if (focusZone === 'header') {
-            if (code === LEFT) {
+            if (action === 'LEFT') {
                 if (headerIndex > 0) headerIndex--;
                 else { setNavOpen(true); focusZone = 'nav'; }
                 applyFocus();
-            } else if (code === RIGHT) { headerIndex = Math.min(activeFocusNodes.header.length - 1, headerIndex + 1); applyFocus(); }
-            else if (code === DOWN) {
+            } else if (action === 'RIGHT') { headerIndex = Math.min(activeFocusNodes.header.length - 1, headerIndex + 1); applyFocus(); }
+            else if (action === 'DOWN') {
                 focusZone = activeFocusNodes.tabs.length ? 'tabs' : (activeFocusNodes.grid.length ? 'grid' : 'header');
                 applyFocus();
-            } else if (code === OK && activeFocusNodes.header[headerIndex]) {
+            } else if (action === 'OK' && !isRepeat && activeFocusNodes.header[headerIndex]) {
                 var hn = activeFocusNodes.header[headerIndex];
                 var innerInp = hn.querySelector ? hn.querySelector('input') : null;
                 if (innerInp) innerInp.focus();
@@ -1141,44 +1422,44 @@
         }
 
         if (focusZone === 'hub') {
-            if (code === LEFT) {
+            if (action === 'LEFT') {
                 if (hubIndex > 0) hubIndex--;
                 else { setNavOpen(true); focusZone = 'nav'; }
                 applyFocus();
-            } else if (code === RIGHT) { hubIndex = Math.min(activeFocusNodes.hub.length - 1, hubIndex + 1); applyFocus(); }
-            else if (code === DOWN) { focusZone = activeFocusNodes.tabs.length ? 'tabs' : (activeFocusNodes.grid.length ? 'grid' : 'hub'); applyFocus(); }
-            else if (code === OK && activeFocusNodes.hub[hubIndex] && activeFocusNodes.hub[hubIndex].onclick) activeFocusNodes.hub[hubIndex].onclick();
+            } else if (action === 'RIGHT') { hubIndex = Math.min(activeFocusNodes.hub.length - 1, hubIndex + 1); applyFocus(); }
+            else if (action === 'DOWN') { focusZone = activeFocusNodes.tabs.length ? 'tabs' : (activeFocusNodes.grid.length ? 'grid' : 'hub'); applyFocus(); }
+            else if (action === 'OK' && !isRepeat && activeFocusNodes.hub[hubIndex] && activeFocusNodes.hub[hubIndex].onclick) activeFocusNodes.hub[hubIndex].onclick();
             return;
         }
 
         if (focusZone === 'tabs') {
-            if (code === LEFT) {
+            if (action === 'LEFT') {
                 if (tabIndex > 0) tabIndex--;
                 else { setNavOpen(true); focusZone = 'nav'; }
                 applyFocus();
-            } else if (code === RIGHT) { tabIndex = Math.min(activeFocusNodes.tabs.length - 1, tabIndex + 1); applyFocus(); }
-            else if (code === UP) {
+            } else if (action === 'RIGHT') { tabIndex = Math.min(activeFocusNodes.tabs.length - 1, tabIndex + 1); applyFocus(); }
+            else if (action === 'UP') {
                 if (activeFocusNodes.hub.length) focusZone = 'hub';
                 else if (activeFocusNodes.header.length) focusZone = 'header';
                 applyFocus();
-            } else if (code === DOWN) { if (activeFocusNodes.grid.length) focusZone = 'grid'; applyFocus(); }
-            else if (code === OK && activeFocusNodes.tabs[tabIndex] && activeFocusNodes.tabs[tabIndex].onclick) activeFocusNodes.tabs[tabIndex].onclick();
+            } else if (action === 'DOWN') { if (activeFocusNodes.grid.length) focusZone = 'grid'; applyFocus(); }
+            else if (action === 'OK' && !isRepeat && activeFocusNodes.tabs[tabIndex] && activeFocusNodes.tabs[tabIndex].onclick) activeFocusNodes.tabs[tabIndex].onclick();
             return;
         }
 
         // Grid focus
-        if (code === LEFT) {
+        if (action === 'LEFT') {
             if (gridIndex % gridCols === 0) { setNavOpen(true); focusZone = 'nav'; }
             else gridIndex = Math.max(0, gridIndex - 1);
             applyFocus();
-        } else if (code === RIGHT) {
+        } else if (action === 'RIGHT') {
             if (gridIndex + 1 < activeFocusNodes.grid.length) gridIndex++;
             applyFocus();
-        } else if (code === UP) {
+        } else if (action === 'UP') {
             if (gridIndex - gridCols >= 0) gridIndex -= gridCols;
             else moveUpFromGrid();
             applyFocus();
-        } else if (code === DOWN) {
+        } else if (action === 'DOWN') {
             if (gridIndex + gridCols < activeFocusNodes.grid.length) {
                 gridIndex += gridCols;
                 applyFocus();
@@ -1187,39 +1468,52 @@
                     c.loadMore(getScreenKeyForRoute());
                 }
             }
-        } else if (code === OK && currentItems[gridIndex]) {
+        } else if (action === 'OK' && currentItems[gridIndex]) {
+            // Do NOT reset long-press timer on ev.repeat
+            if (isRepeat || okDownTimer) return;
             okLongFired = false;
-            if (okDownTimer) clearTimeout(okDownTimer);
+            okPendingIdx = gridIndex;
             okDownTimer = setTimeout(function () {
+                var idx = okPendingIdx;
                 okLongFired = true;
-                openCardContext(currentItems[gridIndex]);
+                if (idx >= 0 && currentItems[idx] && !currentItems[idx]._action) {
+                    openCardContext(currentItems[idx]);
+                }
             }, 450);
         }
     }
 
-    function onKeyUp(ev) {
-        var code = ev.keyCode || ev.which;
-        if (code !== 13 || !okDownTimer) return;
-        clearTimeout(okDownTimer);
-        okDownTimer = null;
-        if (!okLongFired && focusZone === 'grid' && currentItems[gridIndex] && !drawerOpen && !modalKind) {
-            playOrOpenItem(currentItems[gridIndex]);
-        }
+    function fallbackNormalize(ev) {
+        var code = ev.keyCode || ev.which || 0;
+        var a = code === 461 || code === 113 || code === 27 || code === 8 || code === 10009 ? 'BACK'
+            : code === 13 ? 'OK' : code === 37 ? 'LEFT' : code === 38 ? 'UP' : code === 39 ? 'RIGHT' : code === 40 ? 'DOWN'
+            : (code === 77 || code === 73 || code === 457 || code === 403) ? 'MENU' : '';
+        return { action: a, code: code, isRepeat: !!ev.repeat };
+    }
+    function onKeyDownFallback(ev) {
+        if (!isUiActive() || isBlockedByOtherLayer()) return;
+        handleInput(ev, fallbackNormalize(ev), false);
+    }
+    function onKeyUpFallback(ev) {
+        if (!isUiActive() || isBlockedByOtherLayer()) return;
+        handleInput(ev, fallbackNormalize(ev), true);
     }
 
     function init() {
         buildShellDom();
-    if (w.MutationObserver) {
-        var mo = new w.MutationObserver(function () { syncActiveClass(); });
-        mo.observe(root, { attributes: true, attributeFilter: ['class'] });
-    }
+        if (w.MutationObserver) {
+            var mo = new w.MutationObserver(function () { syncActiveClass(); });
+            mo.observe(root, { attributes: true, attributeFilter: ['class'] });
+        }
         render();
         setTimeout(render, 600);
     }
 
     if (doc.addEventListener) {
-        doc.addEventListener('keydown', onKeyDown, true);
-        doc.addEventListener('keyup', onKeyUp, true);
+        if (!w.NgInput) {
+            doc.addEventListener('keydown', onKeyDownFallback, true);
+            doc.addEventListener('keyup', onKeyUpFallback, true);
+        }
         if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', init);
         else init();
     }
@@ -1228,6 +1522,9 @@
         isActive: function () { return isUiActive() && hasClass(root, 'ng-shell-ready'); },
         go: go,
         render: render,
+        handleInput: handleInput,
+        onSearchInputExit: onSearchInputExit,
+        onReturnFromPlayer: onReturnFromPlayer,
         openNav: function () { setNavOpen(true); focusZone = 'nav'; applyFocus(); },
         closeNav: function () { setNavOpen(false); focusZone = route === 'settings' ? 'set-cats' : 'grid'; applyFocus(); },
         openModal: openModal,
@@ -1238,7 +1535,14 @@
             route = 'settings';
             render();
             var item = S.getCategories()[setCatIndex].items[setRowIndex];
-            if (item) S.activateItem(item, openSettingsPicker, render);
+            if (item) S.activateItem(item, openSettingsPicker, render, function (cfg) { openModal('confirm', cfg); });
+        },
+        selectSettingsCategory: function (idx) {
+            setCatIndex = Math.max(0, Math.min(S.getCategories().length - 1, idx || 0));
+            setRowIndex = 0;
+            route = 'settings';
+            focusZone = 'set-rows';
+            render();
         },
         openContextDrawer: function (idx) {
             if (currentItems[idx !== undefined ? idx : gridIndex]) openCardContext(currentItems[idx !== undefined ? idx : gridIndex]);
