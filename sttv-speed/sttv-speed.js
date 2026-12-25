@@ -1,5 +1,5 @@
 /*!
- * sttv-speed.js v1.3.9 - pitch-preserving VOD playback speed for SmartTwitchTV on webOS.
+ * sttv-speed.js v1.4.0 - pitch-preserving VOD & Clip playback speed for SmartTwitchTV on webOS.
  * Load AFTER webosCompatBridge.js. Two ways to speed the video up, one audio engine:
  *   native  the platform player honours playbackRate: <video> keeps playing natively at `speed` (muted)
  *   v2b     the platform player ignores playbackRate (LG webOS 25 / M59LA: native HLS and MSE both locked at 1.00x):
@@ -74,6 +74,9 @@
  *       poked v.currentTime = p0 + 0.05, flushing the decoder pipeline inside the segment and freezing it. Now:
  *       forward movement (ct > lastCt + 0.08 within 15 s of p0) confirms v2b_restore_ok; no in-segment seek; early
  *       nudge at ~1.5 s on stalled decoder (readyState >= 3) without seek.
+ * v1.4.0: Roadmap Item 10: pitch-preserving Clip playback speed (0.25-2x) on webOS 25 via progressive MP4 -> video-only
+ *       fMP4 remux (moov parser + GOP moof/mdat fragments) fed through the existing v2b MSE hook, with MP4 AAC audio
+ *       decoded directly into WSOLA via ClipAudioSource. Safe fallback to native 1x if a clip cannot be remuxed.
  * Kill switch:   localStorage.STTV_SPEED_MODE = 'off'    (modes: auto | native | off)
  * v2b:           localStorage.STTV_SPEED_V2B = 'auto' (use when the TV ignores playbackRate) | 'force' | 'off'
  *                default = the script tag's data-v2b attribute (app build / install.sh 1.3.1: 'auto'), else 'off'
@@ -94,7 +97,7 @@
 (function (w) {
     'use strict';
     if (!w || (w.STTVSpeed && w.STTVSpeed.version)) return;
-    var VERSION = '1.3.9';
+    var VERSION = '1.4.0';
     var SELF_EL = (w.document && w.document.currentScript) || null;
     var SELF_SRC = (SELF_EL && SELF_EL.src) || '';
     var doc = w.document;
@@ -160,7 +163,7 @@
         fail: ['Коррекция тона выключена (%s) · обычный звук', 'Pitch correction off (%s) · native audio'],
         rate: ['ТВ не меняет скорость видео для этого потока', 'TV ignores video speed for this stream'],
         gate: ['ТВ не применяет скорость к этому видео · %s× без эффекта', 'The TV does not apply the speed to this video · %s× has no effect'],
-        gate_clip: ['Скорость клипов этот ТВ не меняет · %s× без эффекта', 'This TV cannot change the speed of clips · %s× has no effect'],
+        gate_clip: ['Скорость этого клипа не поддерживается · %s× без эффекта', 'Speed is not supported for this clip · %s× has no effect'],
         v2b_wait: ['Скорость %s× · подготовка…', 'Speed %s× · preparing…'],
         v2b_on: ['Скорость %s× · v2b', 'Speed %s× · v2b'],
         v2b_fail: ['Ускорение недоступно (%s) · 1×', 'Speed-up unavailable (%s) · 1×'],
@@ -247,7 +250,8 @@
 
     // ---------------------------------------------------------------- network (XHR: allowCrossDomain apps bypass CORS)
     // 1.3.5: onProg (optional) = bytes are arriving (XHR progress / load): v2b tells a slow download from a hung one
-    function rawXhr(url, type, range, timeoutMs, onProg) {
+    function quietPromise(p) { if (p && typeof p.catch === 'function') p.catch(function () {}); }
+    function rawXhr(url, type, range, timeoutMs, onProg, meta) {
         var req = null, done = false;
         function prog() { if (onProg) { try { onProg(); } catch (e) {} } }
         var p = new Promise(function (resolve, reject) {
@@ -260,6 +264,10 @@
                 if (onProg) req.onprogress = prog;
                 req.onload = function () {
                     done = true; prog();
+                    if (meta) {
+                        meta.status = req.status;
+                        try { meta.contentRange = req.getResponseHeader('Content-Range') || ''; } catch (e) { meta.contentRange = ''; }
+                    }
                     var ok = (req.status >= 200 && req.status < 300) || (req.status === 0 && !!req.response);
                     if (ok) resolve(req.response); else reject(new Error('http_' + req.status));
                 };
@@ -328,7 +336,13 @@
     //   proxy: localStorage.STTV_SPEED_PROXY = 'http://<lan-host>:8787/'  (proxy/sttv-cors-proxy.js)
     //   luna:  the app's own JS service (<appId>.hls/fetchPlaylist with sttvMedia:true, patched by deploy/install.sh)
     // Force a path: localStorage.STTV_SPEED_NET = direct | proxy | luna   (default auto)
-    var net = { mode: 'auto', decided: '', proxy: '', fails: 0 };
+    var net = { mode: 'auto', decided: '', hosts: {}, proxy: '', fails: 0 };
+    function urlHost(u) {
+        try { return new URL(String(u)).hostname.toLowerCase(); } catch (e) {
+            var m = /^https?:\/\/([^\/:?#]+)/i.exec(String(u || ''));
+            return m ? m[1].toLowerCase() : '';
+        }
+    }
     function netConf() {
         var m = String(lsGet('STTV_SPEED_NET') || 'auto').toLowerCase(), px = String(lsGet('STTV_SPEED_PROXY') || '');
         net.mode = /^(direct|proxy|luna)$/.test(m) ? m : 'auto';
@@ -430,24 +444,30 @@
         p.abort = function () { if (aborted) return; aborted = true; abortAll(); if (rej) rej(new Error('abort')); };
         return p;
     }
-    function viaPath(m, url, type, range, timeoutMs, onProg) {
-        if (m === 'proxy') return rawXhr(net.proxy + url, type, range, timeoutMs, onProg);
-        if (m === 'luna') return type === 'text' ? lunaXhr(url, type, range, timeoutMs, null, onProg) : lunaRanged(url, range, timeoutMs, onProg);
-        return rawXhr(url, type, range, timeoutMs, onProg);
+    function viaPath(m, url, type, range, timeoutMs, onProg, meta) {
+        if (m === 'proxy') return rawXhr(net.proxy + url, type, range, timeoutMs, onProg, meta);
+        if (m === 'luna') return type === 'text' ? lunaXhr(url, type, range, timeoutMs, meta || null, onProg) : (range ? lunaXhr(url, type, range, timeoutMs, meta || null, onProg) : lunaRanged(url, range, timeoutMs, onProg));
+        return rawXhr(url, type, range, timeoutMs, onProg, meta);
     }
-    function netDecide(m) {
-        if (net.decided) return;
-        net.decided = m;
-        ev('net_path', { path: m, proxy: m === 'proxy' ? net.proxy : undefined });
+    function netDecide(m, host) {
+        if (host && !net.hosts[host]) net.hosts[host] = m;
+        if (!net.decided) {
+            net.decided = m;
+            ev('net_path', { path: m, host: host || undefined, proxy: m === 'proxy' ? net.proxy : undefined });
+        } else if (host) {
+            net.decided = m;
+        }
     }
-    function xhr(url, type, range, timeoutMs, onProg) {
-        if (!/^https?:/i.test(String(url)) || (w.location && String(url).indexOf(w.location.origin + '/') === 0)) return rawXhr(url, type, range, timeoutMs, onProg);
-        var m = net.mode !== 'auto' ? net.mode : net.decided;
-        if (m) return viaPath(m, url, type, range, timeoutMs, onProg);
-        var cur = rawXhr(url, type, range, timeoutMs, onProg), aborted = false;
-        var p = cur.then(function (r) { netDecide('direct'); return r; }, function (err) {
-            if (aborted || errStr(err) !== 'net' || net.decided) {
-                if (net.decided && !aborted && errStr(err) === 'net') { cur = viaPath(net.decided, url, type, range, timeoutMs, onProg); return cur; }
+    function xhr(url, type, range, timeoutMs, onProg, meta) {
+        if (!/^https?:/i.test(String(url)) || (w.location && String(url).indexOf(w.location.origin + '/') === 0)) return rawXhr(url, type, range, timeoutMs, onProg, meta);
+        var host = urlHost(url);
+        var m = net.mode !== 'auto' ? net.mode : (host && net.hosts[host] ? net.hosts[host] : '');
+        if (m) return viaPath(m, url, type, range, timeoutMs, onProg, meta);
+        var cur = rawXhr(url, type, range, timeoutMs, onProg, meta), aborted = false;
+        var p = cur.then(function (r) { netDecide('direct', host); return r; }, function (err) {
+            var known = host && net.hosts[host];
+            if (aborted || errStr(err) !== 'net' || known) {
+                if (known && !aborted && errStr(err) === 'net') { cur = viaPath(known, url, type, range, timeoutMs, onProg, meta); return cur; }
                 throw err;
             }
             var alts = [];
@@ -460,8 +480,8 @@
                     ev('net_blocked', { url: String(url).replace(/[?#].*$/, '').slice(0, 120), tried: ['direct'].concat(alts), err: errStr(last) });
                     throw last;
                 }
-                cur = viaPath(alts[i], url, type, range, timeoutMs, onProg);
-                return cur.then(function (r) { netDecide(alts[i]); return r; }, function (e2) { return next(i + 1, e2); });
+                cur = viaPath(alts[i], url, type, range, timeoutMs, onProg, meta);
+                return cur.then(function (r) { netDecide(alts[i], host); return r; }, function (e2) { return next(i + 1, e2); });
             }
             return next(0, err);
         });
@@ -801,6 +821,315 @@
             });
         });
         return { frames: frames, timescale: tk.timescale || tk.sr || 48000 };
+    }
+
+    // ---------------------------------------------------------------- progressive MP4 -> video-only fMP4 remux (clips, v1.4.0)
+    function w32(b, o, v) { b[o] = (v >>> 24) & 255; b[o + 1] = (v >>> 16) & 255; b[o + 2] = (v >>> 8) & 255; b[o + 3] = v & 255; }
+    function w64(b, o, v) {
+        var hi = Math.floor(v / 4294967296), lo = v >>> 0;
+        w32(b, o, hi); w32(b, o + 4, lo);
+    }
+    function i32(b, o) { return (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]; }
+    function hex2(n) { var h = (n & 255).toString(16); return h.length < 2 ? '0' + h : h; }
+    function mp4Box(type, parts) {
+        var len = 8, i, off = 8, out, p;
+        for (i = 0; i < parts.length; i++) len += parts[i].byteLength;
+        out = new Uint8Array(len);
+        w32(out, 0, len);
+        for (i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+        for (i = 0; i < parts.length; i++) {
+            p = parts[i];
+            if (p.byteLength) { out.set(p, off); off += p.byteLength; }
+        }
+        return out;
+    }
+    function strBytes(s) {
+        var b = new Uint8Array(s.length), i;
+        for (i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 255;
+        return b;
+    }
+    function zeroBoxDuration(raw, type) {
+        var c = raw.slice(0), v = c[8];
+        if (type === 'tkhd') {
+            if (v === 1) { w32(c, 28, 0); w32(c, 32, 0); }
+            else { w32(c, 24, 0); }
+        } else if (type === 'mdhd') {
+            if (v === 1) { w32(c, 28, 0); w32(c, 32, 0); }
+            else { w32(c, 24, 0); }
+        }
+        return c;
+    }
+    function parseAvcCodec(b, s, e) {
+        var avcC = findBox(b, s, e, ['avcC']);
+        if (!avcC || avcC.e - avcC.s < 4) return 'avc1.42e01e';
+        return 'avc1.' + hex2(b[avcC.s + 1]) + hex2(b[avcC.s + 2]) + hex2(b[avcC.s + 3]);
+    }
+    function parseProgressiveMp4(u8, totalBytes) {
+        if (!u8 || u8.length < 24) return null;
+        var fileLimit = totalBytes > 0 ? totalBytes : u8.length;
+        var moov = findBox(u8, 0, u8.length, ['moov']);
+        if (!moov) return null;
+        var mvhd = findBox(u8, moov.s, moov.e, ['mvhd']);
+        var movieTs = 1000, movieDur = 0;
+        if (mvhd) {
+            if (u8[mvhd.s] === 1) { movieTs = u32(u8, mvhd.s + 20) || 1000; movieDur = u64(u8, mvhd.s + 24); }
+            else { movieTs = u32(u8, mvhd.s + 12) || 1000; movieDur = u32(u8, mvhd.s + 16); }
+        }
+        var out = { duration: movieDur / movieTs, video: null, audio: null, gops: [] };
+        boxes(u8, moov.s, moov.e, function (t, s, e) {
+            if (t !== 'trak') return;
+            var tkhd = findBox(u8, s, e, ['tkhd']);
+            var mdhd = findBox(u8, s, e, ['mdia', 'mdhd']);
+            var hdlr = findBox(u8, s, e, ['mdia', 'hdlr']);
+            var stbl = findBox(u8, s, e, ['mdia', 'minf', 'stbl']);
+            if (!tkhd || !mdhd || !hdlr || !stbl) return;
+            var handler = fourcc(u8, hdlr.s + 8);
+            if (handler !== 'vide' && handler !== 'soun') return;
+            var id = u8[tkhd.s] === 1 ? u32(u8, tkhd.s + 20) : u32(u8, tkhd.s + 12);
+            var ts = u8[mdhd.s] === 1 ? u32(u8, mdhd.s + 20) : u32(u8, mdhd.s + 12);
+            var tdur = u8[mdhd.s] === 1 ? u64(u8, mdhd.s + 24) : u32(u8, mdhd.s + 16);
+            if (!ts) return;
+            var stsd = findBox(u8, stbl.s, stbl.e, ['stsd']);
+            var stts = findBox(u8, stbl.s, stbl.e, ['stts']);
+            var ctts = findBox(u8, stbl.s, stbl.e, ['ctts']);
+            var stss = findBox(u8, stbl.s, stbl.e, ['stss']);
+            var stsc = findBox(u8, stbl.s, stbl.e, ['stsc']);
+            var stsz = findBox(u8, stbl.s, stbl.e, ['stsz']);
+            var stco = findBox(u8, stbl.s, stbl.e, ['stco']);
+            var co64 = findBox(u8, stbl.s, stbl.e, ['co64']);
+            if (!stsd || !stts || !stsc || !stsz || (!stco && !co64)) return;
+
+            var defSz = u32(u8, stsz.s + 4), count = u32(u8, stsz.s + 8);
+            if (!count || count > 500000) return;
+            var sizes = new Uint32Array(count), i, j, p;
+            if (defSz > 0) {
+                for (i = 0; i < count; i++) sizes[i] = defSz;
+            } else {
+                p = stsz.s + 12;
+                if (p + count * 4 > stsz.e) return;
+                for (i = 0; i < count; i++, p += 4) sizes[i] = u32(u8, p);
+            }
+
+            // Chunk offsets
+            var chunkCount = stco ? u32(u8, stco.s + 4) : u32(u8, co64.s + 4);
+            var chunkOffsets = new Float64Array(chunkCount);
+            if (stco) {
+                p = stco.s + 8;
+                for (i = 0; i < chunkCount && p + 4 <= stco.e; i++, p += 4) chunkOffsets[i] = u32(u8, p);
+            } else {
+                p = co64.s + 8;
+                for (i = 0; i < chunkCount && p + 8 <= co64.e; i++, p += 8) chunkOffsets[i] = u64(u8, p);
+            }
+
+            // stsc -> per-sample byte offset
+            var stscCount = u32(u8, stsc.s + 4), stscEnt = [];
+            p = stsc.s + 8;
+            for (i = 0; i < stscCount && p + 12 <= stsc.e; i++, p += 12) {
+                stscEnt.push({ first: u32(u8, p) - 1, spc: u32(u8, p + 4) });
+            }
+            var offsets = new Float64Array(count), si = 0, ei = 0, cIdx, spc, cOff;
+            for (cIdx = 0; cIdx < chunkCount && si < count; cIdx++) {
+                while (ei + 1 < stscEnt.length && cIdx >= stscEnt[ei + 1].first) ei++;
+                spc = stscEnt[ei] ? stscEnt[ei].spc : 1;
+                cOff = chunkOffsets[cIdx];
+                for (j = 0; j < spc && si < count; j++) {
+                    offsets[si] = cOff;
+                    cOff += sizes[si];
+                    if (cOff > fileLimit) return;
+                    si++;
+                }
+            }
+            if (si < count) return;
+
+            // stts -> dts & durs
+            var dts = new Float64Array(count), durs = new Uint32Array(count);
+            var sttsCount = u32(u8, stts.s + 4), curDts = 0;
+            si = 0; p = stts.s + 8;
+            for (i = 0; i < sttsCount && p + 8 <= stts.e && si < count; i++, p += 8) {
+                var rc = u32(u8, p), rd = u32(u8, p + 4);
+                for (j = 0; j < rc && si < count; j++) {
+                    dts[si] = curDts; durs[si] = rd; curDts += rd; si++;
+                }
+            }
+
+            // ctts -> cts offsets
+            var cts = new Int32Array(count), hasSignedCts = false;
+            if (ctts) {
+                var cVer = u8[ctts.s], cCount = u32(u8, ctts.s + 4);
+                si = 0; p = ctts.s + 8;
+                for (i = 0; i < cCount && p + 8 <= ctts.e && si < count; i++, p += 8) {
+                    var cc = u32(u8, p), co = cVer === 1 ? i32(u8, p + 4) : u32(u8, p + 4);
+                    if (cVer === 1 && co < 0) hasSignedCts = true;
+                    for (j = 0; j < cc && si < count; j++) cts[si++] = co;
+                }
+            }
+
+            // stss -> keyframes
+            var isSync = new Uint8Array(count);
+            if (stss) {
+                var sCount = u32(u8, stss.s + 4);
+                p = stss.s + 8;
+                for (i = 0; i < sCount && p + 4 <= stss.e; i++, p += 4) {
+                    var sn = u32(u8, p) - 1;
+                    if (sn >= 0 && sn < count) isSync[sn] = 1;
+                }
+                isSync[0] = 1;
+            } else {
+                for (i = 0; i < count; i++) isSync[i] = 1;
+            }
+
+            var vmhd = findBox(u8, s, e, ['mdia', 'minf', 'vmhd']);
+            var dinf = findBox(u8, s, e, ['mdia', 'minf', 'dinf']);
+            var tk = {
+                id: id, handler: handler, timescale: ts,
+                durationSec: tdur / ts, count: count, baseDts: dts[0] || 0,
+                offsets: offsets, sizes: sizes, dts: dts, durs: durs, cts: cts, isSync: isSync,
+                hasSignedCts: hasSignedCts, codec: '', sr: 0, ch: 0, asc: null,
+                tkhdRaw: u8.slice(tkhd.b, tkhd.e),
+                mdhdRaw: u8.slice(mdhd.b, mdhd.e),
+                hdlrRaw: u8.slice(hdlr.b, hdlr.e),
+                vmhdRaw: vmhd ? u8.slice(vmhd.b, vmhd.e) : null,
+                dinfRaw: dinf ? u8.slice(dinf.b, dinf.e) : null,
+                stsdRaw: u8.slice(stsd.b, stsd.e)
+            };
+
+            if (handler === 'vide' && !out.video) {
+                boxes(u8, stsd.s + 8, stsd.e, function (et, es, ee) {
+                    if (et === 'avc1' || et === 'avc3') tk.codec = parseAvcCodec(u8, es + 78, ee);
+                    else if (et === 'hvc1' || et === 'hev1') tk.codec = et + '.1.6.L120.90';
+                    else tk.codec = et;
+                    return false;
+                });
+                out.video = tk;
+            } else if (handler === 'soun' && !out.audio) {
+                boxes(u8, stsd.s + 8, stsd.e, function (et, es, ee) {
+                    if (et === 'mp4a' || et === 'enca') {
+                        tk.ch = (u8[es + 16] << 8) | u8[es + 17];
+                        tk.sr = u32(u8, es + 24) >>> 16;
+                        var esds = findBox(u8, es + 28, ee, ['esds']);
+                        if (esds) tk.asc = parseEsds(u8, esds.s + 4, esds.e);
+                        tk.codec = 'mp4a.40.2';
+                    }
+                    return false;
+                });
+                out.audio = tk;
+            }
+        });
+        if (!out.video) return null;
+        if (!(out.duration > 0)) out.duration = out.video.durationSec;
+
+        // Build GOP list starting on keyframes (coalesce tiny consecutive GOPs < 1.0 s)
+        var vt = out.video, k, gStart = 0;
+        for (k = 1; k < vt.count; k++) {
+            if (vt.isSync[k]) {
+                var segDur = (vt.dts[k] - vt.dts[gStart]) / vt.timescale;
+                if (segDur >= 1.0) {
+                    out.gops.push({
+                        startIdx: gStart, endIdx: k,
+                        startSec: (vt.dts[gStart] - vt.baseDts) / vt.timescale,
+                        endSec: (vt.dts[k] - vt.baseDts) / vt.timescale
+                    });
+                    gStart = k;
+                }
+            }
+        }
+        out.gops.push({
+            startIdx: gStart, endIdx: vt.count,
+            startSec: (vt.dts[gStart] - vt.baseDts) / vt.timescale,
+            endSec: out.duration
+        });
+        return out;
+    }
+    function buildVideoInitSegment(video) {
+        var ts = video.timescale || 30000;
+        var ftyp = mp4Box('ftyp', [strBytes('isom'), new Uint8Array([0, 0, 2, 0]), strBytes('isom'), strBytes('iso5'), strBytes('iso6'), strBytes('mp41')]);
+        var mvhdBody = new Uint8Array(100);
+        w32(mvhdBody, 12, ts);
+        w32(mvhdBody, 16, 0);
+        w32(mvhdBody, 20, 0x00010000);
+        mvhdBody[24] = 0x01;
+        w32(mvhdBody, 36, 0x00010000); w32(mvhdBody, 52, 0x00010000); w32(mvhdBody, 68, 0x40000000);
+        w32(mvhdBody, 96, video.id + 1);
+        var mvhd = mp4Box('mvhd', [mvhdBody]);
+
+        var empty8 = new Uint8Array(8);
+        var empty12 = new Uint8Array(12);
+        var stbl = mp4Box('stbl', [
+            video.stsdRaw,
+            mp4Box('stts', [empty8]),
+            mp4Box('stsc', [empty8]),
+            mp4Box('stsz', [empty12]),
+            mp4Box('stco', [empty8])
+        ]);
+        var vmhd = video.vmhdRaw || mp4Box('vmhd', [new Uint8Array([0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])]);
+        var dinf = video.dinfRaw || mp4Box('dinf', [mp4Box('dref', [new Uint8Array([0, 0, 0, 0, 0, 0, 0, 1]), mp4Box('url ', [new Uint8Array([0, 0, 0, 1])])])]);
+        var minf = mp4Box('minf', [vmhd, dinf, stbl]);
+        var mdia = mp4Box('mdia', [zeroBoxDuration(video.mdhdRaw, 'mdhd'), video.hdlrRaw, minf]);
+        var trak = mp4Box('trak', [zeroBoxDuration(video.tkhdRaw, 'tkhd'), mdia]);
+
+        var trexBody = new Uint8Array(24);
+        w32(trexBody, 4, video.id);
+        w32(trexBody, 8, 1);
+        var mvex = mp4Box('mvex', [mp4Box('trex', [trexBody])]);
+        var moov = mp4Box('moov', [mvhd, trak, mvex]);
+
+        var out = new Uint8Array(ftyp.byteLength + moov.byteLength);
+        out.set(ftyp, 0);
+        out.set(moov, ftyp.byteLength);
+        return out;
+    }
+    function buildVideoFragment(seq, video, startIdx, endIdx, mp4Bytes) {
+        var count = endIdx - startIdx, i, mdatPayload = 0;
+        for (i = startIdx; i < endIdx; i++) mdatPayload += video.sizes[i];
+
+        var mfhdB = new Uint8Array(8);
+        w32(mfhdB, 4, seq);
+        var mfhd = mp4Box('mfhd', [mfhdB]);
+
+        var tfhdB = new Uint8Array(8);
+        w32(tfhdB, 0, 0x020000); // default-base-is-moof
+        w32(tfhdB, 4, video.id);
+        var tfhd = mp4Box('tfhd', [tfhdB]);
+
+        var tfdtB = new Uint8Array(12);
+        tfdtB[0] = 1; // v1 64-bit baseMediaDecodeTime
+        w64(tfdtB, 4, Math.max(0, video.dts[startIdx] - video.baseDts));
+        var tfdt = mp4Box('tfdt', [tfdtB]);
+
+        var trunB = new Uint8Array(12 + count * 16);
+        trunB[0] = video.hasSignedCts ? 1 : 0;
+        w32(trunB, 0, (trunB[0] << 24) | 0x000f01); // data-offset + dur + size + flags + cts
+        w32(trunB, 4, count);
+        var p = 12;
+        for (i = startIdx; i < endIdx; i++) {
+            w32(trunB, p, video.durs[i]);
+            w32(trunB, p + 4, video.sizes[i]);
+            w32(trunB, p + 8, video.isSync[i] ? 0x02000000 : 0x01010000);
+            w32(trunB, p + 12, video.cts[i] >>> 0);
+            p += 16;
+        }
+        var trun = mp4Box('trun', [trunB]);
+        var traf = mp4Box('traf', [tfhd, tfdt, trun]);
+        var moof = mp4Box('moof', [mfhd, traf]);
+
+        // Patch trun data_offset (offset inside moof: 8 moof + mfhd + 8 traf + tfhd + tfdt + 8 trun + 8 ver/flags/count)
+        var dataOffPos = 8 + mfhd.byteLength + 8 + tfhd.byteLength + tfdt.byteLength + 8 + 8;
+        w32(moof, dataOffPos, moof.byteLength + 8);
+
+        var out = new Uint8Array(moof.byteLength + 8 + mdatPayload);
+        out.set(moof, 0);
+        var mPos = moof.byteLength;
+        w32(out, mPos, 8 + mdatPayload);
+        out[mPos + 4] = 109; out[mPos + 5] = 100; out[mPos + 6] = 97; out[mPos + 7] = 116; // 'mdat'
+        var dPos = mPos + 8;
+        var isStore = mp4Bytes && typeof mp4Bytes.copyRange === 'function';
+        for (i = startIdx; i < endIdx; i++) {
+            var sOff = video.offsets[i], sLen = video.sizes[i];
+            if (isStore) mp4Bytes.copyRange(sOff, sLen, out, dPos);
+            else out.set(mp4Bytes.subarray(sOff, sOff + sLen), dPos);
+            dPos += sLen;
+        }
+        return out;
     }
 
     // ---------------------------------------------------------------- PCM store: content timeline in integer samples
@@ -1349,6 +1678,89 @@
         if (this.pl) for (k = 0; k < this.pl.segs.length; k++) { this.pl.segs[k].st = 0; this.pl.segs[k].data = null; }
     };
 
+    // ---------------------------------------------------------------- clip MP4 audio source (v1.4.0)
+    function ClipAudioSource(eng, clipAudio) {
+        this.e = eng; this.clip = clipAudio; this.info = null; this.ref = { 0: { pts: 0, t: 0, src: 'clip_mp4' } };
+        this.chunks = []; this.dead = false; this.bytes = 0; this.s = { audio: 'clip://mp4', audioKind: 'clip_mp4' };
+    }
+    ClipAudioSource.prototype.open = function () {
+        if (!this.clip || !this.clip.track) return Promise.reject(new Error('no_clip_audio'));
+        var a = this.clip.track, sr = a.sr || 48000, ch = a.ch || 2;
+        var asc = a.asc || makeAsc(2, sr, ch);
+        this.info = { sr: sr, ch: ch, aot: asc ? (asc[0] >> 3) : 2, asc: asc };
+        this.chunks = [];
+        var ts = a.timescale || sr, i = 0, s0, cStart, cEnd;
+        while (i < a.count) {
+            s0 = i;
+            cStart = (a.dts[s0] - a.baseDts) / ts;
+            while (i < a.count && (i === s0 || ((a.dts[i] - a.baseDts) / ts) - cStart < 1.0)) i++;
+            cEnd = i < a.count ? ((a.dts[i] - a.baseDts) / ts) : cStart + ((a.durs[i - 1] || 1024) / ts);
+            this.chunks.push({ i: this.chunks.length, start: cStart, dur: Math.max(0.02, cEnd - cStart), s0: s0, s1: i, st: 0, fedAt: 0 });
+        }
+        ev('clip_audio_open', { sr: sr, ch: ch, samples: a.count, chunks: this.chunks.length });
+        return Promise.resolve();
+    };
+    ClipAudioSource.prototype.pump = function (ct, ahead) {
+        if (this.dead || !this.clip || !this.clip.track || !this.chunks.length || !this.e.dec) return;
+        var self = this, a = this.clip.track, u8 = this.clip.u8, store = this.clip.store, ts = a.timescale || this.info.sr;
+        var from = Math.max(0, ct - 0.3), to = ct + ahead, t = now(), i, ch, j, frames;
+        for (i = 0; i < this.chunks.length; i++) {
+            ch = this.chunks[i];
+            if (ch.start + ch.dur < from) continue;
+            if (ch.start > to) break;
+            if (ch.st === 2 && t - ch.fedAt > 3000 && this.e.store && !this.e.segCovered(ch, ct - 0.5)) ch.st = 0;
+            if (ch.st === 2) continue;
+            if (store) {
+                var minOff = a.offsets[ch.s0], maxOff = a.offsets[ch.s0] + a.sizes[ch.s0];
+                for (j = ch.s0 + 1; j < ch.s1; j++) {
+                    if (a.offsets[j] < minOff) minOff = a.offsets[j];
+                    if (a.offsets[j] + a.sizes[j] > maxOff) maxOff = a.offsets[j] + a.sizes[j];
+                }
+                if (!store.hasRange(minOff, maxOff)) {
+                    if (ch.st !== 1) {
+                        ch.st = 1;
+                        (function (chunkRef) {
+                            store.ensureRange(minOff, maxOff).then(function () {
+                                if (chunkRef.st === 1) chunkRef.st = 0;
+                                if (!self.dead && self.e) self.e.kick();
+                            }, function () {
+                                if (chunkRef.st === 1) chunkRef.st = 0;
+                            });
+                        })(ch);
+                    }
+                    continue;
+                }
+            }
+            frames = [];
+            for (j = ch.s0; j < ch.s1; j++) {
+                frames.push({
+                    t: (a.dts[j] - a.baseDts) / ts,
+                    d: (a.durs[j] || 1024) / ts,
+                    data: store ? store.readSlice(a.offsets[j], a.sizes[j]) : u8.subarray(a.offsets[j], a.offsets[j] + a.sizes[j]),
+                    adts: null
+                });
+            }
+            ch.st = 2; ch.fedAt = t;
+            if (frames.length) this.e.dec.push(frames, this.info);
+        }
+    };
+    ClipAudioSource.prototype.forget = function (from, to) {
+        var i, ch;
+        for (i = 0; i < this.chunks.length; i++) {
+            ch = this.chunks[i];
+            if (ch.st === 2 && (ch.start + ch.dur < from || ch.start > to)) ch.st = 0;
+        }
+    };
+    ClipAudioSource.prototype.resetFed = function () {
+        var i;
+        for (i = 0; i < this.chunks.length; i++) this.chunks[i].st = 0;
+    };
+    ClipAudioSource.prototype.close = function () {
+        this.dead = true;
+        this.chunks = [];
+        this.clip = null;
+    };
+
     // ---------------------------------------------------------------- keeps <video> hardware-muted while the app still "sees" its own mute state
     function MuteGuard(v) { this.v = v; this.active = false; this.appMuted = false; this.proto = null; }
     MuteGuard.prototype.engage = function () {
@@ -1501,7 +1913,7 @@
         var c = sharedCtx;
         sharedCtx = null;
         if (!c) return;
-        try { if (c.state !== 'closed') c.close(); } catch (e) {}
+        try { if (c.state !== 'closed') quietPromise(c.close()); } catch (e) {}
         ev('audio_context_closed', why || '');
     }
     function getContext(fresh, owner) {
@@ -1539,13 +1951,14 @@
     function Engine(v, info, speed) {
         this.v = v; this.info = info; this.key = info.key; this.speed = speed; this.eff = speed;
         this.dead = false; this.ready = false; this.anch = false; this.nodes = []; this.dw = []; this.resyncs = [];
-        this.vc = new VClock(); this.guard = new MuteGuard(v); this.src = new HlsSource(this);
+        this.vc = new VClock(); this.guard = new MuteGuard(v);
+        this.src = info.clipAudio ? new ClipAudioSource(this, info.clipAudio) : new HlsSource(this);
         this.store = null; this.ws = null; this.dec = null; this.ch = 2; this.outBuf = null;
         this.lead = 0.6; this.lastCt = 0; this.ahead = 12; this.unanchoredAt = 0; this.anchorBackoffUntil = 0; this.anchorTw = 0;
         this.rateStrikes = 0; this.rateRatio = null; this.lastPrune = 0; this.meanDrift = 0; this.lastDrift = 0;
         this.latS = null; this.curVol = -1; this.dadErrors = 0; this.starving = false;
         this.pipe = info.pipe || pipeKind(v); this.rmeter = new RateMeter(); this.lat = new LatTracker();
-        this.rateOk = !cfg.rateGate ? false : capSpeedOk(this.pipe, speed);   // verified earlier on this firmware -> no pre-flight
+        this.rateOk = info.clipAudio ? true : (!cfg.rateGate ? false : capSpeedOk(this.pipe, speed));   // clipAudio uses remuxed MSE, skip 2.5s pre-flight
         this.ignStrikes = 0; this.misStrikes = 0; this.lastTickTw = 0;
         this.q = { playS: 0, anchS: 0, abs: [] };
         this.am = { pcmSq: 0, pcmN: 0, pcmDb: null, outDb: null, peakDb: null, at: 0, ctxT: 0, clock: null, cls: '', silentS: 0, okS: 0, flagged: '',
@@ -1560,7 +1973,7 @@
         this.ctx = getContext(fresh, this.pipe);
         if (!this.ctx) { this.fail('no_webaudio'); return; }
         this.ctxOpts = ctxMeta ? ctxMeta.opts : '';
-        try { if (this.ctx.state !== 'running') this.ctx.resume(); } catch (e) {}
+        try { if (this.ctx.state !== 'running') quietPromise(this.ctx.resume()); } catch (e) {}
         this.fade = this.ctx.createGain(); this.fade.gain.value = 0;
         this.vol = this.ctx.createGain(); this.vol.gain.value = 1;
         this.fade.connect(this.vol); this.vol.connect(this.ctx.destination);
@@ -1570,7 +1983,8 @@
         this._bind();
         this.timer = w.setInterval(function () { self.tick(); }, 40);
         ev('engine_start', { speed: this.speed, key: this.key });
-        Promise.all([wantDecoder(), resolveSources(this.info, this.v)]).then(function (r) {
+        var srcPrep = this.info.clipAudio ? Promise.resolve(null) : resolveSources(this.info, this.v);
+        Promise.all([wantDecoder(), srcPrep]).then(function (r) {
             if (self.dead) return;
             self.dec = new AudioDec(r[0], self);
             return self.src.open(r[1]);
@@ -1746,7 +2160,7 @@
         }
         if (tw < (this.settleUntil || 0)) return;
         var ctx = this.ctx;
-        if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} return; }
+        if (ctx.state !== 'running') { try { quietPromise(ctx.resume()); } catch (e) {} return; }
         var sr = this.store.sr, when = ctx.currentTime + 0.1, target = Math.max(0, this._target(tw, when));
         var pos = Math.round(target * sr), a = pos - this.ws.Dmax - 2, b = pos + Math.round(0.8 * this.speed * sr) + this.ws.N + this.ws.Dmax;
         if (!this.store.covered(a, b, Math.round(0.03 * sr))) {
@@ -1845,7 +2259,7 @@
         ev('engine_speed', { from: this.speed, to: s });
         this.speed = s; this.eff = s;
         this.vc.reset(); this.rmeter.reset(); this.rateStrikes = 0; this.ignStrikes = 0; this.misStrikes = 0;
-        this.rateOk = !cfg.rateGate ? false : capSpeedOk(this.pipe, s); this.preLogged = false;
+        this.rateOk = (this.info && this.info.clipAudio) ? true : (!cfg.rateGate ? false : capSpeedOk(this.pipe, s)); this.preLogged = false;
         if (this.anch) { this.unanchor('speed'); this.anchorBackoffUntil = now() / 1000 + 0.06; }
     };
     // Pre-flight + fuse. Effective video rate = least-squares slope of currentTime over >= 2.5 s windows.
@@ -1991,7 +2405,8 @@
         // 1.3.5: network awareness (TV report on 1.3.4 / Twitch NG 1.0.0)
         netAt: 0, kicked: false, kicks: 0, lastKick: 0, absorbAt: [], absorbed: 0, netEp: null, netRecovers: 0,
         bwEst: 0, bwN: 0, master: null, downs: { key: '', n: 0 }, stepDowns: 0, stepUps: 0, downCap: null, lowSince: 0, highSince: 0, lastStepAt: 0,
-        restoreNudges: 0, rwTimer: 0, engRetry: { key: '', n: 0, at: 0 }, engineRetries: 0 };
+        restoreNudges: 0, rwTimer: 0, engRetry: { key: '', n: 0, at: 0 }, engineRetries: 0,
+        clip: null, clipCache: null };
     function v2bNetSeen() { v2b.netAt = now(); }
     function v2bOwns(v) { return v2b.state !== 'idle' && !!v && v === v2b.v; }
     function loadScript(name, timeoutMs) {
@@ -2024,7 +2439,8 @@
                     createAudioSink: sink,
                     onRateRequest: function (r) { ev('v2b_rate_request', r); },
                     onError: function (e) { v2bHookError(e); },
-                    onNativeAudio: function () {}
+                    onNativeAudio: function () {},
+                    stripMuxedAudio: true
                 });
             }
             ev('v2b_libs', { hls: v2b.Hls && v2b.Hls.version, hook: w.STTVMseHook.version });
@@ -2370,15 +2786,19 @@
     function v2bReset(state, keepApp) {
         v2b.gen++;
         if (ctl.engine && ctl.engine.v === v2b.v) stopEngine('v2b_' + state);
-        var hls = v2b.hls, v = v2b.v;
-        v2b.hls = null; v2b.msSpeed = 1; v2b.state = 'idle'; v2b.played = false;
+        var hls = v2b.hls, clip = v2b.clip, v = v2b.v;
+        v2b.hls = null; v2b.clip = null; v2b.msSpeed = 1; v2b.state = 'idle'; v2b.played = false;
         v2bPendingClear();
+        if (clip) {
+            v2b.internal++;
+            try { clip.destroy(); } catch (ec) { ev('v2b_clip_destroy_error', errStr(ec)); } finally { v2b.internal--; }
+        }
         if (hls && v2b.mode === 'adopt' && keepApp) { if (v2b.adoptOffs) { v2b.adoptOffs.forEach(function (x) { hls.off(x[0], x[1]); }); v2b.adoptOffs = null; } hls = null; }
         if (hls) {
             v2b.internal++;
             try { if (v2b.mode === 'adopt') v2bAdoptDetach(hls); else hls.destroy(); } catch (e) { ev('v2b_destroy_error', errStr(e)); } finally { v2b.internal--; }
         }
-        return { had: !!hls, v: v };
+        return { had: !!(hls || clip), v: v };
     }
     function v2bRelease(reason) {
         // someone else (bridge / app) takes the element over: drop hls.js, restore nothing
@@ -2389,6 +2809,11 @@
         v2bShield(false); v2bUnguard();
         v2b.lastRestore = { reason: reason, at: Math.round(now()), released: true };
     }
+    function notifyUiSpeed() {
+        try {
+            if (w.NgPlayer && typeof w.NgPlayer.updateMiniSpeed === 'function') w.NgPlayer.updateMiniSpeed();
+        } catch (e) {}
+    }
     function v2bRestore(reason) {
         if (v2b.state === 'idle') return;
         var v = v2b.v, orig = v2b.orig, pos = v2bPos(v), play = true, r;
@@ -2396,7 +2821,7 @@
         ev('v2b_restore', { reason: reason, pos: +pos.toFixed(2), mode: v2b.mode });
         r = v2bReset('restore');
         v2b.lastRestore = { reason: reason, at: Math.round(now()) };
-        if (v2b.mode === 'takeover' && r.had && orig && orig.src && mainVideo() === v) {
+        if ((v2b.mode === 'takeover' || v2b.mode === 'clip') && r.had && orig && orig.src && mainVideo() === v) {
             var rr = v2b.restoring = { pos: pos, at: now(), play: play, src: orig.src, attempt: 1 };
             v2bHold(pos, 'restore');
             v2bShield(true);
@@ -2407,13 +2832,14 @@
             v2bShield(false);
             // 1.3.6: no hls.js yet (takeover still preparing): the element never left the native source, but it may not
             // have resumed after an earlier restore (TV T6: a burst 0.25 / 1.5 / 1) - keep the watchdog on it
-            if (v2b.mode === 'takeover' && !v.paused && mainVideo() === v && orig && orig.src && srcOf(v) === orig.src) {
+            if ((v2b.mode === 'takeover' || v2b.mode === 'clip') && !v.paused && mainVideo() === v && orig && orig.src && srcOf(v) === orig.src) {
                 ev('v2b_restore_native', { pos: +pos.toFixed(2), rs: v.readyState, paused: v.paused });
                 v2bRestoreWatch(v, { pos: pos, at: now(), play: true, src: orig.src, attempt: 1 });
             }
         }
         v2bUnguard();
         try { applyNative(v, 1); } catch (e3) {}
+        notifyUiSpeed();
     }
     // 1.3.6: a restore whose native loadedmetadata never came was dropped silently after 15 s; log it and keep watching
     function v2bRestoreTimeout(v, rr) {
@@ -2489,6 +2915,7 @@
             if (why === 'meta' && ct > 0.5) { finish(); return; }          // positioned by someone else (user seek / bridge)
             try { v.currentTime = pos; } catch (e2) {}
             if (why === 'meta') { finish(); ev('quality_resume_meta', { pos: +pos.toFixed(2), ct: +ct.toFixed(2) }); }
+            try { applyNative(v, 1); var px = v.play(); quietPromise(px); } catch (ep) {}
         }
         function onMeta() { put('meta'); }
         try { v.addEventListener('loadedmetadata', onMeta); } catch (e3) {}
@@ -2513,6 +2940,464 @@
         ev('v2b_engage', { mode: mode, speed: s, ct: +v2b.orig.ct.toFixed(2), src: v2b.orig.src.slice(0, 80) });
         toast('v2b_wait', s);
         return ++v2b.gen;
+    }
+    function v2bEnsureHook() {
+        if (v2b.hook) return Promise.resolve();
+        var p = w.STTVMseHook ? Promise.resolve() : loadScript('sttv-v2b.js');
+        return p.then(function () {
+            if (!w.STTVMseHook || typeof w.STTVMseHook.installMseHook !== 'function') throw new Error('hook_missing');
+            if (!v2b.hook) {
+                var sink = function () { return { configure: function () {}, push: function () {}, discard: function () {}, reset: function () {}, destroy: function () {} }; };
+                v2b.hook = w.STTVMseHook.installMseHook(w, {
+                    getSpeed: function () { return v2b.msSpeed; },
+                    createAudioSink: sink,
+                    onRateRequest: function (r) { ev('v2b_rate_request', r); },
+                    onError: function (e) { v2bHookError(e); },
+                    onNativeAudio: function () {},
+                    stripMuxedAudio: true
+                });
+            }
+        });
+    }
+    function gopForTime(gops, t) {
+        var i;
+        for (i = 0; i < gops.length; i++) {
+            if (t >= gops[i].startSec && t < gops[i].endSec) return i;
+        }
+        return t > 0 ? Math.max(0, gops.length - 1) : 0;
+    }
+    var CLIP_CHUNK = 1024 * 1024;
+    function destroyClipCache() {
+        var cc = v2b.clipCache;
+        v2b.clipCache = null;
+        if (cc && cc.store && typeof cc.store.destroy === 'function') {
+            try { cc.store.destroy(); } catch (e) {}
+        }
+    }
+    function ClipRangeStore(url, totalSize, headU8, fetcher) {
+        this.url = url;
+        this.totalSize = totalSize;
+        this.head = headU8 || null;
+        this.chunks = {};
+        this.inflight = {};
+        this.reqs = {};
+        this.active = 0;
+        this.dead = false;
+        this.fetchFn = fetcher || function (u, rng) { return xhr(u, 'arraybuffer', rng, 20000, v2bNetSeen); };
+    }
+    ClipRangeStore.prototype._hasChunk = function (idx) {
+        return !!this.chunks[idx];
+    };
+    ClipRangeStore.prototype._rangeChunks = function (off, end) {
+        var s = Math.max(0, Math.floor(off)), e = Math.min(this.totalSize, Math.ceil(end));
+        if (e <= s) return [];
+        if (this.head && e <= this.head.byteLength) return [];
+        var c0 = Math.floor(s / CLIP_CHUNK);
+        var c1 = Math.floor((e - 1) / CLIP_CHUNK);
+        var out = [], i;
+        for (i = c0; i <= c1; i++) {
+            if (!this.chunks[i]) out.push(i);
+        }
+        return out;
+    };
+    ClipRangeStore.prototype.hasRange = function (off, end) {
+        return this._rangeChunks(off, end).length === 0;
+    };
+    ClipRangeStore.prototype._fetchChunk = function (idx) {
+        var self = this;
+        if (this.dead) return Promise.reject(new Error('abort'));
+        if (this.chunks[idx]) return Promise.resolve(this.chunks[idx]);
+        if (this.inflight[idx]) return this.inflight[idx];
+        var a = idx * CLIP_CHUNK;
+        var b = Math.min(this.totalSize - 1, a + CLIP_CHUNK - 1);
+        if (a > b) return Promise.resolve(new Uint8Array(0));
+        this.active++;
+        var req = this.fetchFn(this.url, [a, b]);
+        this.reqs[idx] = req;
+        var p = req.then(function (ab) {
+            self.active--;
+            delete self.reqs[idx];
+            delete self.inflight[idx];
+            if (self.dead) throw new Error('abort');
+            var u8 = ab instanceof Uint8Array ? ab : new Uint8Array(ab || new ArrayBuffer(0));
+            self.chunks[idx] = u8;
+            return u8;
+        }, function (err) {
+            self.active--;
+            delete self.reqs[idx];
+            delete self.inflight[idx];
+            throw err;
+        });
+        this.inflight[idx] = p;
+        return p;
+    };
+    ClipRangeStore.prototype.ensureRange = function (off, end) {
+        var self = this;
+        if (this.dead) return Promise.reject(new Error('abort'));
+        var need = this._rangeChunks(off, end);
+        if (!need.length) return Promise.resolve();
+        var jobs = [], i;
+        for (i = 0; i < need.length; i++) jobs.push(this._fetchChunk(need[i]));
+        return Promise.all(jobs).then(function () {
+            var nextIdx = need[need.length - 1] + 1;
+            if (!self.dead && nextIdx * CLIP_CHUNK < self.totalSize && !self.chunks[nextIdx] && !self.inflight[nextIdx] && self.active < 2) {
+                quietPromise(self._fetchChunk(nextIdx));
+            }
+        });
+    };
+    ClipRangeStore.prototype.prefetchAfter = function (byteEnd) {
+        if (this.dead) return;
+        var idx = Math.floor(Math.max(0, byteEnd) / CLIP_CHUNK);
+        if (idx * CLIP_CHUNK < this.totalSize && !this.chunks[idx] && !this.inflight[idx] && this.active < 2) {
+            quietPromise(this._fetchChunk(idx));
+        }
+    };
+    ClipRangeStore.prototype.copyRange = function (off, len, dst, dstOff) {
+        var pos = off, rem = len, wp = dstOff || 0;
+        if (this.head && pos < this.head.byteLength) {
+            var hTake = Math.min(rem, this.head.byteLength - pos);
+            dst.set(this.head.subarray(pos, pos + hTake), wp);
+            pos += hTake; wp += hTake; rem -= hTake;
+        }
+        while (rem > 0) {
+            var cIdx = Math.floor(pos / CLIP_CHUNK);
+            var cOff = pos - cIdx * CLIP_CHUNK;
+            var ch = this.chunks[cIdx];
+            if (!ch) throw new Error('clip_chunk_missing:' + cIdx);
+            var take = Math.min(rem, ch.byteLength - cOff);
+            if (take <= 0) throw new Error('clip_chunk_short:' + cIdx);
+            dst.set(ch.subarray(cOff, cOff + take), wp);
+            pos += take; wp += take; rem -= take;
+        }
+    };
+    ClipRangeStore.prototype.readSlice = function (off, len) {
+        if (this.head && off + len <= this.head.byteLength) {
+            return this.head.subarray(off, off + len);
+        }
+        var cIdx = Math.floor(off / CLIP_CHUNK);
+        var cOff = off - cIdx * CLIP_CHUNK;
+        var ch = this.chunks[cIdx];
+        if (ch && cOff + len <= ch.byteLength) return ch.subarray(cOff, cOff + len);
+        var out = new Uint8Array(len);
+        this.copyRange(off, len, out, 0);
+        return out;
+    };
+    ClipRangeStore.prototype.destroy = function () {
+        this.dead = true;
+        var k;
+        for (k in this.reqs) {
+            if (Object.prototype.hasOwnProperty.call(this.reqs, k) && this.reqs[k] && this.reqs[k].abort) {
+                try { this.reqs[k].abort(); } catch (e) {}
+            }
+        }
+        this.reqs = {};
+        this.inflight = {};
+        this.chunks = {};
+        this.head = null;
+    };
+    function gopByteRange(track, startIdx, endIdx) {
+        var minOff = track.offsets[startIdx], maxOff = track.offsets[startIdx] + track.sizes[startIdx], i, o, e;
+        for (i = startIdx + 1; i < endIdx; i++) {
+            o = track.offsets[i]; e = o + track.sizes[i];
+            if (o < minOff) minOff = o;
+            if (e > maxOff) maxOff = e;
+        }
+        return [minOff, maxOff];
+    }
+    function findTopMoov(u8, allowTrunc) {
+        var p = 0, len = u8 ? u8.length : 0, size, tp, h;
+        while (p + 8 <= len) {
+            size = u32(u8, p);
+            tp = fourcc(u8, p + 4);
+            h = 8;
+            if (size === 1) {
+                if (p + 16 > len) break;
+                size = u64(u8, p + 8);
+                h = 16;
+            } else if (size === 0) {
+                size = len - p;
+            }
+            if (size < h) break;
+            if (tp === 'moov') {
+                if (p + size <= len || allowTrunc) {
+                    return { start: p, end: p + size, len: size, truncated: p + size > len };
+                }
+                return null;
+            }
+            if (p + size > len) break;
+            p += size;
+        }
+        return null;
+    }
+    function findTailMoov(u8) {
+        var top = findTopMoov(u8, false);
+        if (top) return top;
+        var len = u8 ? u8.length : 0, i, sz;
+        for (i = 4; i + 4 <= len; i++) {
+            if (u8[i] === 0x6d && u8[i + 1] === 0x6f && u8[i + 2] === 0x6f && u8[i + 3] === 0x76) {
+                sz = u32(u8, i - 4);
+                if (sz >= 64 && (i - 4) + sz <= len && findBox(u8, i + 4, i - 4 + sz, ['mvhd'])) {
+                    return { start: i - 4, end: i - 4 + sz, len: sz, truncated: false };
+                }
+            }
+        }
+        return null;
+    }
+    function parseTotalFromContentRange(cr) {
+        var m = /\/(\d+)\s*$/.exec(String(cr || ''));
+        return m ? parseInt(m[1], 10) : 0;
+    }
+    function v2bFinishClipCache(st, origSrc, u8, store, parsed) {
+        var codec = parsed.video.codec || 'avc1.42e01e';
+        var mime = 'video/mp4; codecs="' + codec + '"';
+        if (w.MediaSource && w.MediaSource.isTypeSupported && !w.MediaSource.isTypeSupported(mime)) {
+            throw new Error('codec_unsupported:' + codec);
+        }
+        var initSeg = buildVideoInitSegment(parsed.video);
+        v2b.clipCache = { key: st.key, src: origSrc, u8: u8, store: store, parsed: parsed, initSeg: initSeg, mime: mime };
+        ev('v2b_clip_parsed', {
+            dur: +parsed.duration.toFixed(2), codec: codec, gops: parsed.gops.length,
+            hasAudio: !!(parsed.audio && parsed.audio.count > 0),
+            mode: store ? 'range' : 'full',
+            mb: +((store ? store.totalSize : u8.byteLength) / 1048576).toFixed(2)
+        });
+        return v2b.clipCache;
+    }
+    function v2bFetchClipFull(st, origSrc, gen) {
+        return xhr(origSrc, 'arraybuffer', null, 30000, v2bNetSeen).then(function (ab) {
+            if (gen !== v2b.gen) throw new Error('superseded');
+            if (!ab || !ab.byteLength) throw new Error('empty_clip');
+            if (ab.byteLength > 120 * 1024 * 1024) throw new Error('clip_too_large');
+            var u8 = new Uint8Array(ab);
+            var parsed = parseProgressiveMp4(u8);
+            if (!parsed || !parsed.video || !parsed.gops.length) throw new Error('mp4_parse_failed');
+            return v2bFinishClipCache(st, origSrc, u8, null, parsed);
+        });
+    }
+    function v2bTakeoverClip(v, st, s) {
+        var gen = v2bBegin(v, st, s, 'clip'), orig = v2b.orig;
+        var needFetch = !v2b.clipCache || v2b.clipCache.key !== st.key || v2b.clipCache.src !== orig.src;
+        var startPos = v.currentTime || orig.ct || 0;
+        v2bEnsureHook().then(function () {
+            if (gen !== v2b.gen) throw new Error('superseded');
+            if (!needFetch) return v2b.clipCache;
+            var meta = {};
+            return xhr(orig.src, 'arraybuffer', [0, 262143], 15000, v2bNetSeen, meta).then(function (ab) {
+                if (gen !== v2b.gen) throw new Error('superseded');
+                if (!ab || !ab.byteLength) throw new Error('empty_clip');
+                var headU8 = new Uint8Array(ab);
+                if (meta.status === 200) {
+                    var fullParsed = parseProgressiveMp4(headU8);
+                    if (!fullParsed || !fullParsed.video || !fullParsed.gops.length) throw new Error('mp4_parse_failed');
+                    return v2bFinishClipCache(st, orig.src, headU8, null, fullParsed);
+                }
+                var tot = parseTotalFromContentRange(meta.contentRange);
+                if (meta.status !== 206 || !(tot > 0)) return v2bFetchClipFull(st, orig.src, gen);
+                var moov = findTopMoov(headU8, true);
+                var moovP;
+                if (moov && moov.end <= headU8.byteLength) {
+                    moovP = Promise.resolve(headU8.subarray(moov.start, moov.end));
+                } else if (moov && moov.end <= 4 * 1024 * 1024) {
+                    moovP = xhr(orig.src, 'arraybuffer', [headU8.byteLength, moov.end - 1], 15000, v2bNetSeen).then(function (rest) {
+                        var rU8 = new Uint8Array(rest);
+                        var mLen = moov.end - moov.start;
+                        var combined = new Uint8Array(mLen);
+                        var firstLen = headU8.byteLength - moov.start;
+                        combined.set(headU8.subarray(moov.start), 0);
+                        combined.set(rU8.subarray(0, Math.min(rU8.byteLength, mLen - firstLen)), firstLen);
+                        return combined;
+                    });
+                } else {
+                    var tailStart = Math.max(0, tot - 524288);
+                    moovP = xhr(orig.src, 'arraybuffer', [tailStart, tot - 1], 15000, v2bNetSeen).then(function (tail) {
+                        var tU8 = new Uint8Array(tail);
+                        var tm = findTailMoov(tU8);
+                        if (tm && tm.end <= tU8.byteLength) return tU8.subarray(tm.start, tm.end);
+                        return null;
+                    });
+                }
+                return moovP.then(function (moovBytes) {
+                    if (gen !== v2b.gen) throw new Error('superseded');
+                    if (!moovBytes) return v2bFetchClipFull(st, orig.src, gen);
+                    var parsed = parseProgressiveMp4(moovBytes, tot);
+                    if (!parsed || !parsed.video || !parsed.gops.length) return v2bFetchClipFull(st, orig.src, gen);
+                    var store = new ClipRangeStore(orig.src, tot, headU8);
+                    var gIdx = gopForTime(parsed.gops, startPos);
+                    var g = parsed.gops[gIdx];
+                    var vRng = gopByteRange(parsed.video, g.startIdx, g.endIdx);
+                    return store.ensureRange(vRng[0], vRng[1]).then(function () {
+                        if (gen !== v2b.gen) { store.destroy(); throw new Error('superseded'); }
+                        return v2bFinishClipCache(st, orig.src, null, store, parsed);
+                    }, function (re) {
+                        store.destroy();
+                        throw re;
+                    });
+                });
+            }, function () {
+                if (gen !== v2b.gen) throw new Error('superseded');
+                return v2bFetchClipFull(st, orig.src, gen);
+            });
+        }).then(function () {
+            if (gen !== v2b.gen) throw new Error('superseded');
+            if (mainVideo() !== v || srcOf(v) !== orig.src) throw new Error('src_changed');
+            v2bGuard(v);
+            v2bStartClipMse(v, v.currentTime || orig.ct || 0, v2b.speed, gen);
+        }).then(null, function (e) {
+            if (gen !== v2b.gen || errStr(e) === 'superseded') return;
+            var msg = errStr(e);
+            if (v2b.clip) v2bFail('clip:' + msg);
+            else {
+                v2b.failures++;
+                v2b.fail = { key: v2b.key, reason: msg, at: now() };
+                v2b.want = null;
+                ev('v2b_fail', 'clip_prepare:' + msg);
+                v2bReset('abort');
+                toast('v2b_fail', msg.split(':')[0]);
+            }
+        });
+    }
+    function v2bStartClipMse(v, pos, s, gen) {
+        var cache = v2b.clipCache;
+        if (!cache) { v2bFail('no_clip_cache'); return; }
+        var parsed = cache.parsed, gops = parsed.gops, u8 = cache.u8, store = cache.store, initSeg = cache.initSeg, mime = cache.mime;
+        if (parsed.duration > 3 && pos > parsed.duration - 1.5) pos = 0;
+        var dead = false, ms = null, sb = null, blobUrl = '', seq = 1, waitingRange = false;
+        var nextGop = gopForTime(gops, pos), initDone = false, eosDone = false, seekingReset = false;
+
+        v2b.speed = s; v2b.switchAt = now(); v2b.played = false; v2b.state = 'engaging';
+        v2b.frags = 0; v2b.startPos = pos; v2b.activeAt = 0; v2b.kicked = false; v2b.lowSince = 0;
+        v2bHold(pos, 'switch');
+        v2bSeekMark(v);
+        v2bShield(true);
+        v2bRealRate1(v);
+        v2b.msSpeed = s;
+
+        function pumpNext() {
+            if (dead || gen !== v2b.gen || !sb || sb.updating || waitingRange || !ms || ms.readyState !== 'open') return;
+            if (!initDone) {
+                initDone = true;
+                try { sb.appendBuffer(initSeg); } catch (e0) { v2bFail('clip_init:' + errStr(e0)); }
+                return;
+            }
+            if (nextGop >= gops.length) {
+                if (!eosDone) {
+                    eosDone = true;
+                    try { ms.endOfStream(); } catch (e1) {}
+                }
+                return;
+            }
+            var cur = 0;
+            try { cur = v.currentTime || 0; } catch (e2) {}
+            if (v2b.frags > 0 && gops[nextGop].startSec > cur + Math.max(15, 10 * s)) return;
+            var g = gops[nextGop];
+            if (store) {
+                var rng = gopByteRange(parsed.video, g.startIdx, g.endIdx);
+                if (!store.hasRange(rng[0], rng[1])) {
+                    waitingRange = true;
+                    store.ensureRange(rng[0], rng[1]).then(function () {
+                        waitingRange = false;
+                        if (!dead && gen === v2b.gen) pumpNext();
+                    }, function (eR) {
+                        waitingRange = false;
+                        if (!dead && gen === v2b.gen && errStr(eR) !== 'abort') v2bFail('clip_range:' + errStr(eR));
+                    });
+                    return;
+                }
+                store.prefetchAfter(rng[1]);
+            }
+            nextGop++;
+            var frag;
+            try {
+                frag = buildVideoFragment(seq++, parsed.video, g.startIdx, g.endIdx, store || u8);
+                sb.appendBuffer(frag);
+                v2bNetSeen();
+            } catch (e3) {
+                v2bFail('clip_append:' + errStr(e3));
+            }
+        }
+        function onUpdateEnd() {
+            if (dead || gen !== v2b.gen) return;
+            if (seekingReset) { seekingReset = false; pumpNext(); return; }
+            if (initDone && seq > 1) {
+                if (v2b.frags === 0 && pos > 0.2) {
+                    try { v.currentTime = pos; } catch (es) {}
+                }
+                v2bFragBuffered();
+            }
+            pumpNext();
+        }
+        function onSourceOpen() {
+            if (dead || gen !== v2b.gen) return;
+            try {
+                ms.duration = parsed.duration;
+                sb = ms.addSourceBuffer(mime);
+                v2b.msSpeed = 1;
+                v2b.levelInfo = { frags: gops.length, total: Math.round(parsed.duration), end: +parsed.duration.toFixed(3), live: false };
+                sb.addEventListener('updateend', onUpdateEnd);
+                sb.addEventListener('error', function () { if (!dead && gen === v2b.gen) v2bFail('clip_sb_error'); });
+                pumpNext();
+            } catch (e) { v2bFail('clip_open:' + errStr(e)); }
+        }
+        function onTimeUpdate() {
+            if (!dead && gen === v2b.gen && initDone && !eosDone) pumpNext();
+        }
+        function onSeeking() {
+            if (dead || gen !== v2b.gen || !sb || !ms || ms.readyState !== 'open') return;
+            var target = 0;
+            try { target = v.currentTime || 0; } catch (e) {}
+            var tg = gopForTime(gops, target);
+            var buffered = false, bi;
+            try {
+                var b = v.buffered;
+                for (bi = 0; bi < b.length; bi++) {
+                    if (target >= b.start(bi) - 0.1 && target <= b.end(bi) - 0.1) { buffered = true; break; }
+                }
+            } catch (eb) {}
+            if (!buffered) {
+                nextGop = tg; eosDone = false;
+                if (sb.updating) {
+                    seekingReset = true;
+                    try { sb.abort(); } catch (ea) { seekingReset = false; }
+                } else {
+                    pumpNext();
+                }
+            }
+        }
+        var session = {
+            destroy: function () {
+                if (dead) return;
+                dead = true;
+                try { v.removeEventListener('timeupdate', onTimeUpdate); } catch (e1) {}
+                try { v.removeEventListener('seeking', onSeeking); } catch (e2) {}
+                if (sb) {
+                    try { sb.removeEventListener('updateend', onUpdateEnd); } catch (e3) {}
+                    try { if (ms && ms.readyState === 'open' && sb.updating) sb.abort(); } catch (e4) {}
+                }
+                if (ms) {
+                    try { ms.removeEventListener('sourceopen', onSourceOpen); } catch (e5) {}
+                    try { if (ms.readyState === 'open') ms.endOfStream(); } catch (e6) {}
+                }
+                if (blobUrl && w.URL && w.URL.revokeObjectURL) {
+                    try { w.URL.revokeObjectURL(blobUrl); } catch (e7) {}
+                }
+                ms = null; sb = null; blobUrl = '';
+            }
+        };
+        v2b.clip = session;
+        v.addEventListener('timeupdate', onTimeUpdate);
+        v.addEventListener('seeking', onSeeking);
+        try {
+            ms = new w.MediaSource();
+            ms.addEventListener('sourceopen', onSourceOpen);
+            blobUrl = w.URL.createObjectURL(ms);
+            v2b.internal++;
+            try { v.src = blobUrl; } finally { v2b.internal--; }
+        } catch (em) {
+            v2bFail('clip_ms:' + errStr(em));
+            return;
+        }
+        v2bOnPlaying(v, gen);
+        ev('v2b_switch', { mode: 'clip', pos: +pos.toFixed(2), speed: s, prepMs: Math.round(v2b.switchAt - v2b.t0) });
     }
     function v2bTakeover(v, st, s) {
         var gen = v2bBegin(v, st, s, 'takeover'), orig = v2b.orig;
@@ -2592,6 +3477,19 @@
         var st = ctl.stream;
         if (!st || cfg.mode !== 'auto') return;
         stopEngine('v2b');
+        if (v2b.mode === 'clip') {
+            var cc = v2b.clipCache;
+            if (!cc || !cc.parsed || !cc.parsed.audio || !cc.parsed.audio.count) {
+                ev('v2b_clip_no_audio');
+                return;
+            }
+            var cInfo = { u: st.u, pl: null, t: 3, key: st.key, pipe: 'v2b', clipAudio: { u8: cc.u8, store: cc.store || null, track: cc.parsed.audio } };
+            var ce = new Engine(v, cInfo, v2b.speed);
+            ce.onFail = function (reason) { onEngineFail(ce, reason); };
+            ctl.engine = ce;
+            ce.start();
+            return;
+        }
         var info = { u: st.u, pl: st.pl, t: 2, key: st.key, pipe: 'v2b', srcOverride: v2b.mode === 'takeover' ? v2b.orig.src : '',
             refProvider: function () { return v2b.initPts !== null ? { pts: v2b.initPts, t: 0, src: 'hlsjs_initpts' } : null; } };
         var e = new Engine(v, info, v2b.speed);
@@ -2774,13 +3672,14 @@
             if (s !== 1) toast('v2b_fail', s + '×');
             return;
         }
-        if (s === v2b.speed && (v2b.hls || v2b.state === 'engaging')) { v2bPendingClear(); return; }
-        if (!v2b.hls) { v2b.speed = s; return; }                       // still preparing: starts at the new speed
+        if (s === v2b.speed && (v2b.hls || v2b.clip || v2b.state === 'engaging')) { v2bPendingClear(); return; }
+        if (!v2b.hls && !v2b.clip) { v2b.speed = s; return; }                       // still preparing: starts at the new speed
         // 1.3.4: a burst of requests (menu stepping, TV report: 6 pipelines in 20 s) becomes one switch to the last speed
         if (v2b.pending !== null) v2b.coalesced++;
         v2b.pending = s;
         if (v2b.pendingTimer) w.clearTimeout(v2b.pendingTimer);
-        v2b.pendingTimer = w.setTimeout(v2bPendingRun, V2B_RESPEED_MS);
+        var respeedMs = (v2b.mode === 'clip' && v2b.clipCache) ? 120 : V2B_RESPEED_MS;
+        v2b.pendingTimer = w.setTimeout(v2bPendingRun, respeedMs);
     }
     function v2bPendingClear() {
         if (v2b.pendingTimer) w.clearTimeout(v2b.pendingTimer);
@@ -2790,18 +3689,21 @@
         v2b.pendingTimer = 0;
         var s = v2b.pending;
         if (s === null) return;
-        if (v2b.state === 'idle' || !v2b.hls) { v2b.pending = null; return; }
+        if (v2b.state === 'idle' || (!v2b.hls && !v2b.clip)) { v2b.pending = null; return; }
         // one platform pipeline load at a time: wait until the switch in flight plays (it fails itself after 15 s)
         if (v2b.state === 'engaging') { v2b.pendingTimer = w.setTimeout(v2bPendingRun, 250); return; }
         v2b.pending = null;
         if (s !== v2b.speed) safe(function () { v2bRespeed(s); });
     }
     function v2bRespeed(s) {
-        var v = v2b.v, pos = v2bPos(v), gen = ++v2b.gen, old = v2b.hls;
+        var v = v2b.v, pos = v2bPos(v), gen = ++v2b.gen, old = v2b.hls, oldClip = v2b.clip;
         v2b.respeeds++;
-        ev('v2b_respeed', { from: v2b.speed, to: s, pos: +pos.toFixed(2) });
-        v2b.hls = null; v2b.t0 = now();
-        if (v2b.mode === 'adopt') { v2b.hls = old; v2bAdoptApply(old, v, pos, s, gen); }
+        ev('v2b_respeed', { from: v2b.speed, to: s, pos: +pos.toFixed(2), mode: v2b.mode });
+        v2b.hls = null; v2b.clip = null; v2b.t0 = now();
+        if (v2b.mode === 'clip') {
+            if (oldClip) { v2b.internal++; try { oldClip.destroy(); } catch (ec) {} finally { v2b.internal--; } }
+            v2bStartClipMse(v, pos, s, gen);
+        } else if (v2b.mode === 'adopt') { v2b.hls = old; v2bAdoptApply(old, v, pos, s, gen); }
         else {
             v2b.internal++;
             try { old.destroy(); } catch (e) {} finally { v2b.internal--; }
@@ -2878,7 +3780,7 @@
         if (v2b.fail && st && v2b.fail.key === st.key && now() - v2b.fail.at < V2B_COOLDOWN_MS && !retry && !(user && !v2b.fail.retried)) return 'cooldown';
         if (cfg.rateGate && capIgnored('v2b')) return 'v2b_ignored(cached)';
         if (v2b.libErr && now() - v2b.libErrAt < 300000) return 'libs:' + v2b.libErr;
-        if (!w.MediaSource || !BASE) return 'no_mse';
+        if (!w.MediaSource || (!BASE && !(st && st.t === 3 && (v2b.hook || w.STTVMseHook)))) return 'no_mse';
         return '';
     }
     function v2bRoute(v, st, s, pipe, user) {
@@ -2915,7 +3817,9 @@
         }
         v2b.reeng.push({ key: st.key, at: t });
         v2b.stable = 0;
-        if (pipe === 'mse') v2bAdopt(v, st, s); else v2bTakeover(v, st, s);
+        if (st.t === 3) v2bTakeoverClip(v, st, s);
+        else if (pipe === 'mse') v2bAdopt(v, st, s);
+        else v2bTakeover(v, st, s);
     }
     // 1.3.2 self-check: the bridge UI shows video.duration / video.currentTime (getMainDurationMs / gettime). In v2b both
     // go through the hook's shim and must equal the playlist (content) timeline: 1.3.1 showed S x the VOD length.
@@ -3092,12 +3996,16 @@
             v2b.want = null;
             v2bRestore(cfg.mode !== 'auto' ? 'mode_' + cfg.mode : (cfg.v2b === 'off' ? 'v2b_off' : 'stream_changed'));
         }
-        var ok = cfg.mode === 'auto' && !!v && !!st && st.t === 2 && s !== 1 && s >= ENGINE_MIN && s <= ENGINE_MAX;
+        var ok = cfg.mode === 'auto' && !!v && !!st && (st.t === 2 || st.t === 3) && s !== 1 && s >= ENGINE_MIN && s <= ENGINE_MAX;
         var pipe = v ? pipeKind(v) : null;
         var rateBlocked = ok && ((ctl.fail && ctl.fail.key === st.key && /^rate_/.test(ctl.fail.reason) && ctl.fail.pipe !== 'v2b') || (cfg.rateGate && capIgnored(pipe)));
         if (ok && !rateBlocked && ctl.fail && ctl.fail.key === st.key && now() - ctl.fail.at < 30000) ok = false;
         if (ok && (rateBlocked || cfg.v2b === 'force') && v2bRoute(v, st, s, pipe, user)) {
             if (e && !(e.pipe === 'v2b' && v2bOwns(e.v))) stopEngine('v2b');
+            return;
+        }
+        if (st && st.t === 3) {
+            if (e) stopEngine('clip_native');
             return;
         }
         if (s === 1 || !ok) v2b.want = null;
@@ -3131,12 +4039,13 @@
             var nr = nativeRate(v, s);
             if (nr !== s) {
                 ev('rate_hold', { speed: s, pipe: pipeKind(v) });     // 1.3.3: known-ignored pipeline stays at 1.0
-                // 1.3.5: clips (MP4) / live never reach v2b (HLS VODs only): say so instead of a silent 1x
-                if (ctl.stream && ctl.stream.t !== 2 && cfg.mode === 'auto') toast('gate_clip', s);
+                // 1.4.0: clips try v2b MP4 -> fMP4 remux when v2b is enabled; only refuse when v2b is off or speed unsupported
+                if (ctl.stream && ctl.stream.t !== 2 && !(ctl.stream.t === 3 && cfg.v2b !== 'off' && V2B_SPEEDS.indexOf(s) >= 0) && cfg.mode === 'auto') toast('gate_clip', s);
             }
             applyNative(v, nr);
         }
         decide(true);
+        notifyUiSpeed();
     }
     function beforeMain(u, pl, t) {
         var key = streamKey(u, pl, t), prev = ctl.stream;
@@ -3145,6 +4054,7 @@
         if (!prev || prev.key !== key) {
             // New content: the app resets its speed UI to 1x without calling setPlaybackSpeed.
             ctl.speed = 1; ctl.fail = null;
+            destroyClipCache();
             cacheClear();
             stopEngine('new_stream');
             var v = mainVideo();
@@ -3165,10 +4075,12 @@
         if (v2b.state !== 'idle') v2bRelease('stop_video');
         v2b.want = null; v2b.hold = null; ctl.mainRestart = null; ctl.lastPos = null;
         ctl.speed = 1; ctl.stream = null; ctl.fail = null;
+        destroyClipCache();
         cacheClear();                                  // 1.3.8: the segments of a closed player are never used again
         stopEngine('stop_video');
         var v = mainVideo();
         if (v && cfg.mode !== 'off') { try { v.defaultPlaybackRate = 1; } catch (e) {} }
+        notifyUiSpeed();
     }
     function wrapMethod(A, name, make) {
         var orig = A[name];
@@ -3224,8 +4136,25 @@
         });
         wrapMethod(A, 'SetQuality', function (orig) {
             return function () {
-                var v = mainVideo(), k = null, r;
-                safe(function () { k = qualityKeep(v); });
+                var v = mainVideo(), k = null, r, st = ctl.stream;
+                var wasV2b = !!(v2b.state !== 'idle' && v2b.v === v);
+                var wantSpeed = ctl.speed;
+                safe(function () {
+                    v2b.fail = null;
+                    if (wasV2b && st && (st.t === 2 || st.t === 3)) {
+                        var prePos = v2bPos(v);
+                        if (!(prePos > 0.5) && v2b.hold && v2b.hold.pos > 0.5) prePos = v2b.hold.pos;
+                        if (!(prePos > 0.5) && ctl.lastPos && ctl.lastPos.key === st.key && ctl.lastPos.pos > 0.5) prePos = ctl.lastPos.pos;
+                        v2bRelease('set_quality');
+                        try { applyNative(v, 1); } catch (ea) {}
+                        if (prePos > 0.5) k = { pos: prePos, from: 'v2b_quality', ct: 0 };
+                        if (wantSpeed !== 1 && V2B_SPEEDS.indexOf(wantSpeed) >= 0) {
+                            v2b.want = { key: st.key, speed: wantSpeed, pipe: 'native', at: now(), user: true, retry: false };
+                        }
+                    } else {
+                        k = qualityKeep(v);
+                    }
+                });
                 r = orig.apply(this, arguments);
                 if (k) safe(function () { qualityResume(v, k); });
                 return r;
@@ -3463,7 +4392,7 @@
             if (!c) return Promise.resolve({ err: r.err || 'no_context' });
             if (before) before();
             var m0 = v ? realMuted(v) : null, done = false;
-            function fin() { if (done) return; done = true; try { c.close(); } catch (er) {} if (after) after(); }
+            function fin() { if (done) return; done = true; try { quietPromise(c.close()); } catch (er) {} if (after) after(); }
             return ensureRunning(c).then(function () {
                 var c0 = ctxInfo(c);
                 return beepTrain(c, n, freq).then(function (b) {
@@ -3494,16 +4423,16 @@
             .then(step(5, 'mediastream_to_audio_element', ru ? 'WebAudio → <audio>' : 'WebAudio → <audio>', function () {
                 var r = newContext('default'), c = r.ctx, a, dest, pr = null, playErr = '';
                 if (!c) return { err: r.err || 'no_context' };
-                if (typeof c.createMediaStreamDestination !== 'function') { try { c.close(); } catch (er) {} return { skipped: 'no_MediaStreamDestination' }; }
+                if (typeof c.createMediaStreamDestination !== 'function') { try { quietPromise(c.close()); } catch (er) {} return { skipped: 'no_MediaStreamDestination' }; }
                 dest = c.createMediaStreamDestination();
                 a = doc.createElement('audio');
-                try { a.srcObject = dest.stream; } catch (er) { try { c.close(); } catch (x) {} return { err: 'srcObject:' + errStr(er) }; }
+                try { a.srcObject = dest.stream; } catch (er) { try { quietPromise(c.close()); } catch (x) {} return { err: 'srcObject:' + errStr(er) }; }
                 try { pr = a.play(); } catch (er) { playErr = errStr(er); }
                 if (pr && pr.then) pr.then(null, function (er) { playErr = errStr(er); });
                 return ensureRunning(c).then(function () { return beepTrain(c, 5, freq, dest); }).then(function (b) {
                     var o = { ctx: ctxInfo(c), renderedDb: b.renderedDb, clock: b.clock, audioPaused: a.paused, playErr: playErr || null, audioErr: a.error ? a.error.code : null };
                     try { a.pause(); a.srcObject = null; } catch (er) {}
-                    try { c.close(); } catch (er) {}
+                    try { quietPromise(c.close()); } catch (er) {}
                     return o;
                 });
             }));
@@ -3538,7 +4467,7 @@
         n = Math.max(1, Math.min(9, (n | 0) || 1));
         return ensureRunning(c).then(function () { return beepTrain(c, n, 880); }).then(function (b) {
             var o = { opts: r.opts, ctx: ctxInfo(c), renderedDb: b.renderedDb, clock: b.clock };
-            try { c.close(); } catch (e) {}
+            try { quietPromise(c.close()); } catch (e) {}
             return o;
         });
     }
@@ -3641,7 +4570,12 @@
             plText: plText, v2bAhead: v2bAhead, variantName: variantName, v2bMaintain: v2bMaintain, v2bFail: v2bFail, v2bRestore: v2bRestore,
             onEngineFail: onEngineFail, toast: toast, MSG: MSG, isRu: isRu,
             // 1.3.7
-            posSample: posSample, qualityKeep: qualityKeep, qualityResume: qualityResume, restartNote: restartNote
+            posSample: posSample, qualityKeep: qualityKeep, qualityResume: qualityResume, restartNote: restartNote,
+            // 1.4.0
+            parseProgressiveMp4: parseProgressiveMp4, buildVideoInitSegment: buildVideoInitSegment,
+            buildVideoFragment: buildVideoFragment, ClipAudioSource: ClipAudioSource,
+            ClipRangeStore: ClipRangeStore, findTopMoov: findTopMoov, findTailMoov: findTailMoov,
+            v2bTakeoverClip: v2bTakeoverClip, v2bStartClipMse: v2bStartClipMse
         }
     };
     w.STTVSpeed = api;

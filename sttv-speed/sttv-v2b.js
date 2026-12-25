@@ -773,6 +773,174 @@
   function isSupportedSpeed(speed) {
     return SUPPORTED_SPEEDS.includes(speed);
   }
+  function stripInitAudioTracks(u8) {
+    const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const top = parseBoxes(u8, 0, u8.length);
+    const outParts = [];
+    let videoTrackId = 0;
+    for (const tb of top) {
+      if (tb.truncated) return null;
+      if (tb.type !== "moov") {
+        outParts.push(u8.subarray(tb.start, tb.end));
+        continue;
+      }
+      const moovChildren = parseBoxes(u8, tb.start + tb.headerSize, tb.end);
+      const kept = [];
+      let mvexBox = null;
+      for (const ch of moovChildren) {
+        if (ch.truncated) return null;
+        if (ch.type === "trak") {
+          const hdlr = dfs(u8, ch.start + ch.headerSize, ch.end, "hdlr");
+          if (!hdlr || hdlr.end - hdlr.start < hdlr.headerSize + 12) continue;
+          const hp = hdlr.start + hdlr.headerSize + 8;
+          const ht = String.fromCharCode(u8[hp], u8[hp + 1], u8[hp + 2], u8[hp + 3]);
+          if (ht !== "vide") continue;
+          if (!videoTrackId) {
+            const tkhd = dfs(u8, ch.start + ch.headerSize, ch.end, "tkhd");
+            if (tkhd && !tkhd.truncated) {
+              const ver = view.getUint8(tkhd.start + tkhd.headerSize);
+              const off = tkhd.start + tkhd.headerSize + 4 + (ver === 1 ? 16 : 8);
+              if (off + 4 <= tkhd.end) videoTrackId = view.getUint32(off);
+            }
+          }
+          kept.push(u8.subarray(ch.start, ch.end));
+        } else if (ch.type === "mvex") {
+          mvexBox = ch;
+        } else {
+          kept.push(u8.subarray(ch.start, ch.end));
+        }
+      }
+      if (!videoTrackId) return null;
+      if (mvexBox) {
+        const mvexChildren = parseBoxes(u8, mvexBox.start + mvexBox.headerSize, mvexBox.end);
+        const mKept = [];
+        let mSize = 8;
+        for (const mc of mvexChildren) {
+          if (mc.truncated) return null;
+          if (mc.type === "trex") {
+            const tidOff = mc.start + mc.headerSize + 4;
+            if (tidOff + 4 <= mc.end && view.getUint32(tidOff) !== videoTrackId) continue;
+          }
+          const sl = u8.subarray(mc.start, mc.end);
+          mKept.push(sl);
+          mSize += sl.length;
+        }
+        const mBuf = new Uint8Array(mSize);
+        const mDv = new DataView(mBuf.buffer);
+        mDv.setUint32(0, mSize);
+        mBuf[4] = 109; mBuf[5] = 118; mBuf[6] = 101; mBuf[7] = 120; // 'mvex'
+        let mp = 8;
+        for (const s of mKept) { mBuf.set(s, mp); mp += s.length; }
+        kept.push(mBuf);
+      }
+      let moovSize = 8;
+      for (const s of kept) moovSize += s.length;
+      const moovBuf = new Uint8Array(moovSize);
+      const moovDv = new DataView(moovBuf.buffer);
+      moovDv.setUint32(0, moovSize);
+      moovBuf[4] = 109; moovBuf[5] = 111; moovBuf[6] = 111; moovBuf[7] = 118; // 'moov'
+      let p = 8;
+      for (const s of kept) { moovBuf.set(s, p); p += s.length; }
+      outParts.push(moovBuf);
+    }
+    let total = 0;
+    for (const s of outParts) total += s.length;
+    const out = new Uint8Array(total);
+    let op = 0;
+    for (const s of outParts) { out.set(s, op); op += s.length; }
+    return { data: out, videoTrackId };
+  }
+  function stripFragmentAudioTraf(u8, videoTrackId) {
+    if (!videoTrackId) return u8;
+    const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const top = parseBoxes(u8, 0, u8.length);
+    const outParts = [];
+    let changed = false;
+    for (const tb of top) {
+      if (tb.truncated || tb.type !== "moof") {
+        outParts.push({ type: tb.type, bytes: u8.subarray(tb.start, tb.end) });
+        continue;
+      }
+      const moofChildren = parseBoxes(u8, tb.start + tb.headerSize, tb.end);
+      const kept = [];
+      let droppedAny = false;
+      let newMoofSize = 8;
+      for (const ch of moofChildren) {
+        if (ch.truncated) return u8;
+        if (ch.type === "traf") {
+          const tfhd = dfs(u8, ch.start + ch.headerSize, ch.end, "tfhd");
+          if (tfhd && !tfhd.truncated) {
+            const tidOff = tfhd.start + tfhd.headerSize + 4;
+            if (tidOff + 4 <= tfhd.end && view.getUint32(tidOff) !== videoTrackId) {
+              droppedAny = true;
+              continue;
+            }
+          }
+        }
+        const sl = u8.slice(ch.start, ch.end);
+        kept.push({ type: ch.type, bytes: sl });
+        newMoofSize += sl.length;
+      }
+      if (!droppedAny) {
+        outParts.push({ type: tb.type, bytes: u8.subarray(tb.start, tb.end) });
+        continue;
+      }
+      changed = true;
+      const oldMoofSize = tb.end - tb.start;
+      const delta = oldMoofSize - newMoofSize;
+      const moofBuf = new Uint8Array(newMoofSize);
+      const moofDv = new DataView(moofBuf.buffer);
+      moofDv.setUint32(0, newMoofSize);
+      moofBuf[4] = 109; moofBuf[5] = 111; moofBuf[6] = 111; moofBuf[7] = 102; // 'moof'
+      let p = 8;
+      for (const k of kept) {
+        if (k.type === "traf" && delta !== 0) {
+          const tChildren = parseBoxes(k.bytes, 8, k.bytes.length);
+          const kDv = new DataView(k.bytes.buffer, k.bytes.byteOffset, k.bytes.byteLength);
+          let tfhdFlags = 0;
+          for (const tc of tChildren) {
+            if (tc.type === "tfhd" && !tc.truncated) {
+              tfhdFlags = kDv.getUint32(tc.start + tc.headerSize) & 0xffffff;
+              break;
+            }
+          }
+          if (!(tfhdFlags & 0x1)) {
+            for (const tc of tChildren) {
+              if (tc.type === "trun" && !tc.truncated) {
+                const flags = kDv.getUint32(tc.start + tc.headerSize) & 0xffffff;
+                if (flags & 0x1) {
+                  const doOff = tc.start + tc.headerSize + 8;
+                  if (doOff + 4 <= tc.end) {
+                    kDv.setInt32(doOff, kDv.getInt32(doOff) - delta);
+                  }
+                }
+              }
+            }
+          }
+        }
+        moofBuf.set(k.bytes, p);
+        p += k.bytes.length;
+      }
+      outParts.push({ type: "moof", bytes: moofBuf });
+    }
+    if (!changed) return u8;
+    const finalParts = outParts.filter((part) => part.type !== "sidx");
+    let total = 0;
+    for (const s of finalParts) total += s.bytes.length;
+    const out = new Uint8Array(total);
+    let op = 0;
+    for (const s of finalParts) { out.set(s.bytes, op); op += s.bytes.length; }
+    return out;
+  }
+  function videoOnlyMime(mime) {
+    const m = /codecs\s*=\s*("?)([^";]*)\1/i.exec(mime);
+    if (!m) return mime;
+    const filtered = m[2].split(",").map((c) => c.trim()).filter(
+      (c) => c && !/^(mp4a|opus|ac-3|ec-3|ac-4|flac|vorbis|mp3|dts)/i.test(c)
+    );
+    if (!filtered.length) return mime;
+    return mime.replace(m[0], `codecs="${filtered.join(",")}"`);
+  }
   function isMuxedAudioVideo(mime) {
     if (!/^\s*video\//i.test(mime)) return false;
     const m = /codecs\s*=\s*"?([^";]*)/i.exec(mime);
@@ -911,7 +1079,7 @@
     }
     return { detach, isAttached: () => !detached };
   }
-  function installMseHook(win, { getSpeed, createAudioSink, onRateRequest, onError, onNativeAudio }) {
+  function installMseHook(win, { getSpeed, createAudioSink, onRateRequest, onError, onNativeAudio, stripMuxedAudio }) {
     const origAddSourceBuffer = win.MediaSource.prototype.addSourceBuffer;
     const origRemoveSourceBuffer = win.MediaSource.prototype.removeSourceBuffer;
     const origCreateObjectURL = win.URL.createObjectURL;
@@ -967,14 +1135,21 @@
       });
     }
     win.MediaSource.prototype.addSourceBuffer = function(mime) {
+      let stripAudio = false;
       if (!decided.has(this)) {
         let speed2 = getSpeed();
         if (speed2 !== 1 && isMuxedAudioVideo(mime)) {
-          speed2 = 1;
-          if (onError) onError(new Error(`muxed audio/video SourceBuffer: ${mime}`));
+          if (stripMuxedAudio && mime.includes("mp4")) {
+            stripAudio = true;
+          } else {
+            speed2 = 1;
+            if (onError) onError(new Error(`muxed audio/video SourceBuffer: ${mime}`));
+          }
         }
         decided.set(this, speed2);
         if (decided.get(this) === 1 && onNativeAudio) onNativeAudio();
+      } else if (stripMuxedAudio && decided.get(this) !== 1 && isMuxedAudioVideo(mime) && mime.includes("mp4")) {
+        stripAudio = true;
       }
       const speed = decided.get(this);
       if (speed === 1) {
@@ -997,8 +1172,9 @@
         if (el) attach(el, session);
       }
       if (isVideo) {
-        const realSb = origAddSourceBuffer.call(this, mime);
-        patchVideoSourceBuffer(realSb, mime, speed, onError);
+        const realMime = stripAudio ? videoOnlyMime(mime) : mime;
+        const realSb = origAddSourceBuffer.call(this, realMime);
+        patchVideoSourceBuffer(realSb, realMime, speed, onError, stripAudio);
         session.video = realSb;
         return realSb;
       } else if (isAudio) {
@@ -1104,33 +1280,49 @@
       }
       return false;
     }
-    function patchVideoSourceBuffer(sb, mime, speed, onError2) {
+    function patchVideoSourceBuffer(sb, mime, speed, onError2, stripAudio) {
       const origAppendBuffer = sb.appendBuffer;
       const origRemove = sb.remove;
       const isMp4 = mime.includes("mp4");
       const isWebm = mime.includes("webm");
+      let sbVideoTrackId = 0;
       sb.appendBuffer = function(data) {
         let toAppend = data;
         let problem = null;
         try {
           const u8 = new Uint8Array(data);
           let isInit = false;
+          let isInitAndMedia = false;
           if (isMp4) {
             const type = classifyMp4(u8);
             if (type === "init" || type === "init+media") isInit = true;
+            if (type === "init+media") isInitAndMedia = true;
           } else if (isWebm) {
             const type = classifyWebm(u8);
             if (type === "init" || type === "init+media") isInit = true;
           }
           if (isInit) {
             if (isMp4) {
-              toAppend = rewriteInitTimescale(u8, speed).data;
-              if (trackHandlers(u8).includes("soun")) {
+              let work = u8;
+              if (stripAudio) {
+                const stripped = stripInitAudioTracks(work);
+                if (stripped) {
+                  work = stripped.data;
+                  sbVideoTrackId = stripped.videoTrackId;
+                }
+                if (isInitAndMedia && sbVideoTrackId) {
+                  work = stripFragmentAudioTraf(work, sbVideoTrackId);
+                }
+              }
+              toAppend = rewriteInitTimescale(work, speed).data;
+              if (!stripAudio && trackHandlers(u8).includes("soun")) {
                 problem = new Error("audio track inside the video SourceBuffer");
               }
             } else if (isWebm) {
               toAppend = rewriteTimecodeScale(new Uint8Array(u8), speed).data;
             }
+          } else if (stripAudio && isMp4 && sbVideoTrackId) {
+            toAppend = stripFragmentAudioTraf(u8, sbVideoTrackId);
           } else if (looksLikeInitStart(u8)) {
             problem = new Error("init segment split across appends");
           }
@@ -1144,6 +1336,12 @@
       sb.remove = function(start, end) {
         origRemove.call(this, start / speed, end / speed);
       };
+      if (stripAudio && typeof sb.changeType === "function") {
+        const origChangeType = sb.changeType;
+        sb.changeType = function(type) {
+          return origChangeType.call(this, isMuxedAudioVideo(type) ? videoOnlyMime(type) : type);
+        };
+      }
       const defineAccessor = (prop, scale) => {
         let desc = Object.getOwnPropertyDescriptor(sb, prop);
         let proto = sb;
@@ -1509,6 +1707,6 @@
     SUPPORTED_SPEEDS,
     isSupportedSpeed,
     SpeedTimeMap,
-    _containers: { rewriteInitTimescale, classifyMp4, findMdhdTimescale }
+    _containers: { rewriteInitTimescale, classifyMp4, findMdhdTimescale, stripInitAudioTracks, stripFragmentAudioTraf, videoOnlyMime, isMuxedAudioVideo }
   };
 })();

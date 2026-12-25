@@ -21,6 +21,7 @@ run unit       node tests/unit.mjs
 run restore    node tests/app/restore-unit.mjs
 run stepup     node tests/app/stepup-unit.mjs
 run toast-lang node tests/app/toast-lang-unit.mjs
+run clip-remux node tests/app/clip-remux-unit.mjs
 run ng-ui      node tests/app/ng-ui-unit.mjs
 run ng-player  node tests/app/ng-player-unit.mjs
 run ng-shell   node tests/app/ng-shell-unit.mjs
