@@ -1,6 +1,6 @@
 /*
- * twitchng.js 2.0.0 - Twitch NG app layer, ES5. NG = Next-Gen.
- * Version line: 2.0.0 major release.
+ * twitchng.js 2.0.1 - Twitch NG app layer, ES5. NG = Next-Gen.
+ * Version line: 2.0.1 patch release.
  * pre-release 02: About shows the webOS version + firmware from the system (luna systemproperty getSystemInfo; on webOS 25
  *   PalmSystem.deviceInfo.platformVersion is the firmware number, TV report: "webOS 33.30.97"); honest clip wording
  *   (clips are MP4: speed only where the TV itself applies it); What's new for pre-release 02.
@@ -27,7 +27,7 @@
  */
 (function (w) {
     'use strict';
-    var VERSION = '2.0.0', PRE = false, PRE_N = '', YEAR = '2026', doc = w.document, root = doc && doc.documentElement;
+    var VERSION = '2.0.1', PRE = false, PRE_N = '', YEAR = '2026', doc = w.document, root = doc && doc.documentElement;
     if (!root || w.TwitchNG) return;
     function lsGet(k) { try { return w.localStorage.getItem(k); } catch (e) { return null; } }
     function lsSet(k, v) { try { if (v === null) w.localStorage.removeItem(k); else w.localStorage.setItem(k, v); } catch (e) {} }
@@ -116,6 +116,9 @@
             newsTitle: 'Что нового',
             aboutLabel: 'О приложении',
             news: [
+                'Twitch NG 2.0.1: исправлен пустой список видео (VOD) и клипов в хабе канала, а также пустые эфиры и ошибка HTTP 400 для клипов в хабе категории.',
+                'Исправлена кнопка «Смотреть эфир» в хабе канала (передача сырого объекта стрима в playLive) и сброс кэша при переключении между каналами и категориями.',
+                'В хабах канала и категории добавлены фильтры «Прошедшие трансляции / Лучшие моменты» для видео и выбор периода для клипов.',
                 'Twitch NG 2.0.0: полностью собственный ТВ-интерфейс (NgShell, NgPlayer, NgInput) на единой дизайн-системе OLED True-Black.',
                 'Скорость клипов 0.25–2× с сохранением высоты звука (движок 1.4.0): ремукс MP4 → video-only fMP4 поверх v2b MSE и WSOLA для аудио, с безопасным откатом к 1× при ошибке.',
                 'Переключение эфиров кнопками CH+ / CH− с карточкой Zap HUD и защитой от лишних перезапусков (дебаунс 400 мс).',
@@ -148,6 +151,9 @@
             newsTitle: 'What\'s new',
             aboutLabel: '',
             news: [
+                'Twitch NG 2.0.1: fixed empty Channel Hub Videos (VODs) and Clips, plus empty Category Hub Live streams and HTTP 400 on Category Clips.',
+                'Fixed Channel Hub "Watch Live" button (passing raw stream array to playLive) and cache reset when switching channels or categories.',
+                'Added Past Broadcasts / Highlights filter pills for VODs and period pills for Clips inside Channel and Category hubs.',
                 'Twitch NG 2.0.0: complete self-owned 10-foot UI (NgShell, NgPlayer, NgInput) on a unified True-Black OLED design system.',
                 'Pitch-preserving Clip speed 0.25–2× (engine 1.4.0): MP4 → video-only fMP4 remux over v2b MSE with direct AAC WSOLA audio, safely falling back to 1× if unsupported.',
                 'Live channel zapping with CH+ / CH−, OLED-safe Zap HUD card, and 400 ms settle debounce.',

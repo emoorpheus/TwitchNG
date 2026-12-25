@@ -49,6 +49,7 @@
     var recentSearches = [];
     var channelCtx = null;
     var gameCtx = null;
+    var lastOpenedGameId = '';
     var routeStack = [];         // back history for hubs
     var focusZone = 'grid';      // 'nav'|'header'|'hub'|'tabs'|'grid'|'set-cats'|'set-rows'|'drawer'|'modal'
     var navOpen = false;
@@ -467,6 +468,7 @@
         if (item.kind === 'game') {
             pushHistory();
             gameCtx = { id: item.id, name: item.name, thumb: item.thumb, viewers: item.viewers, channels: item.channels };
+            lastOpenedGameId = String(item.id || '');
             route = 'category';
             subTab = 'live';
             gridIndex = 0;
@@ -492,19 +494,67 @@
         focusZone = prev.focusZone === 'nav' ? 'grid' : prev.focusZone;
         channelCtx = prev.channelCtx;
         gameCtx = prev.gameCtx;
+        var c = core();
+        if (c && !mockData) {
+            if (route === 'channel' && channelCtx && c.openChannel) {
+                var ci = c.getChannelInfo ? c.getChannelInfo() : null;
+                if (!ci || String(ci.id) !== String(channelCtx.id)) c.openChannel(channelCtx);
+            } else if (route === 'category' && gameCtx && c.openGame && String(gameCtx.id || '') !== lastOpenedGameId) {
+                lastOpenedGameId = String(gameCtx.id || '');
+                c.openGame(gameCtx.id, gameCtx.name);
+            }
+        }
         render();
         return true;
     }
 
     function go(nextRoute, opts) {
+        var c = core();
         route = nextRoute;
+        if (nextRoute === 'channel' && opts && opts.channel) {
+            channelCtx = {
+                id: opts.channel.channelId || opts.channel.id || '',
+                login: opts.channel.login || '',
+                displayName: opts.channel.displayName || opts.channel.channel || opts.channel.login || '',
+                logo: opts.channel.logo || '',
+                partner: !!opts.channel.partner,
+                isLive: !!opts.channel.isLive
+            };
+            subTab = (opts && opts.tab) || 'vod';
+            gridIndex = 0;
+            tabIndex = 0;
+            headerIndex = 0;
+            hubIndex = 0;
+            focusZone = 'tabs';
+            if (c && !mockData && c.openChannel) c.openChannel(channelCtx);
+            render();
+            return;
+        }
+        if (nextRoute === 'category' && opts && opts.game) {
+            gameCtx = {
+                id: opts.game.id || opts.game.gameId || '',
+                name: opts.game.name || opts.game.game || '',
+                thumb: opts.game.thumb || '',
+                viewers: opts.game.viewers || '',
+                channels: opts.game.channels || ''
+            };
+            lastOpenedGameId = String(gameCtx.id || '');
+            subTab = (opts && opts.tab) || 'live';
+            gridIndex = 0;
+            tabIndex = 0;
+            headerIndex = 0;
+            hubIndex = 0;
+            focusZone = 'tabs';
+            if (c && !mockData && c.openGame) c.openGame(gameCtx.id, gameCtx.name);
+            render();
+            return;
+        }
         subTab = (opts && opts.tab) || (nextRoute === 'history' ? 'live' : 'vod');
         gridIndex = 0;
         tabIndex = 0;
         headerIndex = 0;
         hubIndex = 0;
         focusZone = nextRoute === 'settings' ? 'set-cats' : (nextRoute === 'search' ? 'header' : 'grid');
-        var c = core();
         if (c && !mockData && ['home', 'followed', 'channels', 'games', 'videos', 'clips'].indexOf(nextRoute) >= 0) {
             c.loadScreen(getScreenKeyForRoute(), false);
         }
@@ -576,6 +626,7 @@
                 closeDrawer();
                 pushHistory();
                 gameCtx = { id: item.gameId, name: item.game };
+                lastOpenedGameId = String(item.gameId || '');
                 route = 'category'; subTab = 'live'; gridIndex = 0; focusZone = 'tabs';
                 if (c && c.openGame) c.openGame(item.gameId, item.game);
                 render();
@@ -638,7 +689,7 @@
             ui.modalCard.appendChild(btns);
         } else if (kind === 'about') {
             var ah = make('div', '');
-            var ver = (w.TwitchNG && w.TwitchNG.version) || '2.0.0';
+            var ver = (w.TwitchNG && w.TwitchNG.version) || '2.0.1';
             if (w.TwitchNG && w.TwitchNG.aboutHtml) ah.innerHTML = w.TwitchNG.aboutHtml();
             else ah.textContent = 'Twitch NG ' + ver;
             var rtEl = ah.querySelector ? ah.querySelector('#about_runningtime') : null;
@@ -653,7 +704,7 @@
             ui.modalCard.appendChild(ah);
         } else if (kind === 'news') {
             var nh = make('div', '');
-            var verN = (w.TwitchNG && w.TwitchNG.version) || '2.0.0';
+            var verN = (w.TwitchNG && w.TwitchNG.version) || '2.0.1';
             if (w.TwitchNG && w.TwitchNG.newsHtml) nh.innerHTML = w.TwitchNG.newsHtml();
             else nh.textContent = tr("What's new — Twitch NG " + verN, 'Что нового — Twitch NG ' + verN);
             ui.modalCard.appendChild(nh);
@@ -980,6 +1031,24 @@
                     activeFocusNodes.tabs.push(tp);
                 })(cTabs[ci][0], cTabs[ci][1]);
             }
+            var chSt = (!mockData && c && c.getScreen) ? c.getScreen(getScreenKeyForRoute()) : null;
+            if (subTab === 'vod') {
+                var chHigh = !!(chSt && chSt.highlight);
+                var cpvArch = makePill(tr('Past Broadcasts', 'Прошедшие трансляции'), { active: !chHigh, onClick: function () { if (c && c.setHighlight) c.setHighlight(getScreenKeyForRoute(), false); render(); } });
+                var cpvHigh = makePill(tr('Highlights', 'Лучшие моменты'), { active: chHigh, onClick: function () { if (c && c.setHighlight) c.setHighlight(getScreenKeyForRoute(), true); render(); } });
+                ui.tabsRight.appendChild(cpvArch); ui.tabsRight.appendChild(cpvHigh);
+                activeFocusNodes.tabs.push(cpvArch); activeFocusNodes.tabs.push(cpvHigh);
+            } else if (subTab === 'clip') {
+                var cpNames = isRu() ? ['24 часа', '7 дней', '30 дней', 'Всё время'] : ['24h', '7d', '30d', 'All time'];
+                var cCurP = (chSt && chSt.periodPos) || periodPos;
+                for (var cpi = 0; cpi < cpNames.length; cpi++) {
+                    (function (pos, label) {
+                        var cpp = makePill(label, { active: cCurP === pos, onClick: function () { periodPos = pos; if (c && c.setPeriod) c.setPeriod(getScreenKeyForRoute(), pos); render(); } });
+                        ui.tabsRight.appendChild(cpp);
+                        activeFocusNodes.tabs.push(cpp);
+                    })(cpi + 1, cpNames[cpi]);
+                }
+            }
         } else if (route === 'category') {
             var gm = (mockData && mockData.gameInfo) || gameCtx || {};
             ui.title.textContent = tr('Category', 'Категория');
@@ -1015,6 +1084,24 @@
                     ui.tabs.appendChild(tp);
                     activeFocusNodes.tabs.push(tp);
                 })(gTabs[gi][0], gTabs[gi][1]);
+            }
+            var gmSt = (!mockData && c && c.getScreen) ? c.getScreen(getScreenKeyForRoute()) : null;
+            if (subTab === 'vod') {
+                var gmHigh = !!(gmSt && gmSt.highlight);
+                var gpvArch = makePill(tr('Past Broadcasts', 'Прошедшие трансляции'), { active: !gmHigh, onClick: function () { if (c && c.setHighlight) c.setHighlight(getScreenKeyForRoute(), false); render(); } });
+                var gpvHigh = makePill(tr('Highlights', 'Лучшие моменты'), { active: gmHigh, onClick: function () { if (c && c.setHighlight) c.setHighlight(getScreenKeyForRoute(), true); render(); } });
+                ui.tabsRight.appendChild(gpvArch); ui.tabsRight.appendChild(gpvHigh);
+                activeFocusNodes.tabs.push(gpvArch); activeFocusNodes.tabs.push(gpvHigh);
+            } else if (subTab === 'clip') {
+                var gpNames = isRu() ? ['24 часа', '7 дней', '30 дней', 'Всё время'] : ['24h', '7d', '30d', 'All time'];
+                var gCurP = (gmSt && gmSt.periodPos) || periodPos;
+                for (var gpi = 0; gpi < gpNames.length; gpi++) {
+                    (function (pos, label) {
+                        var gpp = makePill(label, { active: gCurP === pos, onClick: function () { periodPos = pos; if (c && c.setPeriod) c.setPeriod(getScreenKeyForRoute(), pos); render(); } });
+                        ui.tabsRight.appendChild(gpp);
+                        activeFocusNodes.tabs.push(gpp);
+                    })(gpi + 1, gpNames[gpi]);
+                }
             }
         } else if (route === 'search') {
             ui.title.textContent = tr('Search', 'Поиск');
@@ -1115,10 +1202,10 @@
         } else {
             st = c && c.getScreen ? c.getScreen(getScreenKeyForRoute()) : null;
             if (st) {
-                loading = st.loading && !st.firstRunEnd;
                 ui.updated.textContent = st.lastRefresh ? B.formatAgo(st.lastRefresh) : '';
                 items = B.normalizeItems(st.screenType, st.items);
                 if (route === 'channels') items = B.sortChannelsLiveFirst(items);
+                loading = !!(st.loading && !items.length);
             }
         }
 

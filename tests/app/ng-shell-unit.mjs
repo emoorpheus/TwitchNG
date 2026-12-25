@@ -333,5 +333,114 @@ const smallAv = win.NgBrowse.avatarUrl('https://static-cdn.jtvnw.net/jtv_user_pi
 ok(smallAv.indexOf('-profile_image-70x70.png') >= 0, 'avatarUrl right-sizes stream-card avatars to 70x70', smallAv);
 ok(/hydrateVisibleImages/.test(shellSrc) && /data-ng-src/.test(browseSrc), 'ng-shell.js and ng-browse.js support progressive image hydration via data-ng-src');
 
+// 10. Regression (2.0.1): TwitchNGCore initializes contextual screen IDs, clears stale DataObj, and exposes live.raw
+const buildAppSrc = fs.readFileSync(path.resolve(here, '../../build/build-app.mjs'), 'utf8');
+ok(/sc\.lastselectedChannel=cid/.test(buildAppSrc) && /ks=\[PS,MS\]/.test(buildAppSrc),
+  'build-app.mjs openChannel sets lastselectedChannel on both PS (VOD) and MS (Clips) and resets DataObj');
+ok(/sc\.gameSelected_Id=gid/.test(buildAppSrc) && /ks=\[OS,TS,DS\]/.test(buildAppSrc) && /sc\.isReloadScreen=!0/.test(buildAppSrc),
+  'build-app.mjs openGame sets gameSelected_Id + isReloadScreen on OS (Live), TS (VOD), DS (Clips)');
+ok(/sc\.lastselectedChannel!==d\.Main_selectedChannel_id/.test(buildAppSrc) &&
+   /sc\.gameSelected_Id!==d\.Main_gameSelected_id/.test(buildAppSrc) &&
+   /sc\.lastData!==d\.Search_data/.test(buildAppSrc),
+  'build-app.mjs loadScreen self-heals stale contextual IDs (channel, game, search)');
+ok(/raw:\(W1&&W1\.length\?W1:oJ\(db\[0\]\)\)/.test(buildAppSrc),
+  'build-app.mjs getChannelInfo().live exposes .raw via W1 or oJ(db[0])');
+
+// 11. Regression (2.0.1): Stateful Channel Hub / Category Hub / Global VOD & Clip flows (Live, Followed, Search, A->B switch, VOD playback)
+const mkVodRaw = (id, chId, login, title) => [
+  'https://static-cdn.jtvnw.net/cf_vods/' + id + '/{width}x{height}.jpg',
+  login, title, 'Just Chatting', '12,345', '[EN]', login, id, false, '2026-12-20', true, '1h 12m', null, 12345, chId, 'https://img/av.png', 'en', null, '509658', 4320
+];
+const mkClipRaw = (id, chId, login, title) => [
+  id, 30, chId, 'Just Chatting', login, 'https://img/av.png', login, title, 'vod_' + id, 0, 'slug_' + id, '1,234', '2026-12-20', 'https://img/' + id + '.jpg', '2026-12-20', '[EN]', '2026-12-20', 'https://clips/' + id
+];
+const mkLiveRaw = (id, chId, login, title) => [
+  'https://img/' + id + '/{width}x{height}.jpg', login, title, 'Playing Dota 2', '5,000', '[EN]', login, id, false, '', true, '2h 00m', null, 5000, chId, 'en', null, null, '29595'
+];
+const chanVods = {
+  '111': [mkVodRaw('vA1', '111', 'chanA', 'Alpha VOD 1'), mkVodRaw('vA2', '111', 'chanA', 'Alpha VOD 2')],
+  '222': [mkVodRaw('vB1', '222', 'chanB', 'Beta VOD 1')],
+  '333': [mkVodRaw('vC1', '333', 'chanC', 'Gamma VOD 1')]
+};
+const chanClips = {
+  '111': [mkClipRaw('cA1', '111', 'chanA', 'Alpha Clip')],
+  '222': [mkClipRaw('cB1', '222', 'chanB', 'Beta Clip')],
+  '333': [mkClipRaw('cC1', '333', 'chanC', 'Gamma Clip')]
+};
+const gameData = {
+  '509658': {
+    live: [mkLiveRaw('gl1', '111', 'chanA', 'JC Live')],
+    vod: [mkVodRaw('gv1', '111', 'chanA', 'JC VOD')],
+    clip: [mkClipRaw('gc1', '111', 'chanA', 'JC Clip')]
+  }
+};
+let curChId = '';
+let curGameId = '';
+const openChCalls = [];
+const openGameCalls = [];
+let playedVod = null;
+
+win.TwitchNGCore.openChannel = (info) => {
+  curChId = String(info.id || '');
+  openChCalls.push(curChId);
+  return true;
+};
+win.TwitchNGCore.getChannelInfo = () => ({ id: curChId, login: 'ch_' + curChId, displayName: 'CH ' + curChId, logo: '', partner: true, isFollowing: true, live: null });
+win.TwitchNGCore.openGame = (id) => {
+  curGameId = String(id || '');
+  openGameCalls.push(curGameId);
+  return true;
+};
+win.TwitchNGCore.getGameFollow = () => false;
+win.TwitchNGCore.playVod = (raw, scr) => { playedVod = { raw, scr }; return true; };
+win.TwitchNGCore.getScreen = (k) => {
+  if (k === 15) return { key: 15, loading: false, ended: true, empty: false, status: true, firstRunEnd: true, screenType: 1, items: (chanVods[curChId] || []).map((r, i) => ({ id: i + '_0', data: r })) };
+  if (k === 16) return { key: 16, loading: false, ended: true, empty: false, status: true, firstRunEnd: true, screenType: 2, items: (chanClips[curChId] || []).map((r, i) => ({ id: i + '_0', data: r })) };
+  if (k === 18) return { key: 18, loading: false, ended: true, empty: false, status: true, firstRunEnd: true, screenType: 0, items: ((gameData[curGameId] || {}).live || []).map((r, i) => ({ id: i + '_0', data: r })) };
+  if (k === 19) return { key: 19, loading: false, ended: true, empty: false, status: true, firstRunEnd: true, screenType: 1, items: ((gameData[curGameId] || {}).vod || []).map((r, i) => ({ id: i + '_0', data: r })) };
+  if (k === 20) return { key: 20, loading: false, ended: true, empty: false, status: true, firstRunEnd: true, screenType: 2, items: ((gameData[curGameId] || {}).clip || []).map((r, i) => ({ id: i + '_0', data: r })) };
+  if (k === 5) return { key: 5, loading: false, ended: true, empty: false, status: true, firstRunEnd: true, screenType: 1, items: [mkVodRaw('gvAll', '111', 'chanA', 'Global VOD')].map((r, i) => ({ id: i + '_0', data: r })) };
+  if (k === 6) return { key: 6, loading: false, ended: true, empty: false, status: true, firstRunEnd: true, screenType: 2, items: [mkClipRaw('gcAll', '111', 'chanA', 'Global Clip')].map((r, i) => ({ id: i + '_0', data: r })) };
+  return { key: k, loading: false, ended: true, empty: false, status: true, firstRunEnd: true, screenType: 0, items: [] };
+};
+
+// From Live -> Channel Hub (A)
+win.NgShell.setMockData(null);
+win.NgShell.go('channel', { channel: { channelId: '111', login: 'chanA', displayName: 'ChanA' } });
+ok(win.NgShell.state().route === 'channel' && win.NgShell.state().subTab === 'vod' && openChCalls[openChCalls.length - 1] === '111' && win.NgShell.state().itemsCount === 2,
+  'Opening Channel A via go("channel", { channel }) loads Channel A VODs', { openChCalls, count: win.NgShell.state().itemsCount });
+
+// Switch Channel A -> Channel B (no stale VOD leak)
+win.NgShell.go('channel', { channel: { channelId: '222', login: 'chanB', displayName: 'ChanB' } });
+ok(openChCalls[openChCalls.length - 1] === '222' && win.NgShell.state().itemsCount === 1,
+  'Switching Channel A -> Channel B resets cache and loads Channel B VODs', { openChCalls, count: win.NgShell.state().itemsCount });
+
+// Play VOD from Channel Hub
+playedVod = null;
+pressWebOSKey(40); // tabs -> grid
+pressWebOSKey(13); // short OK on first VOD
+ok(playedVod && playedVod.scr === 'channel' && playedVod.raw && playedVod.raw[7] === 'vB1',
+  'Pressing OK on a Channel Hub VOD calls TwitchNGCore.playVod(raw, "channel")', playedVod && { scr: playedVod.scr, id: playedVod.raw && playedVod.raw[7] });
+
+// From Search / Followed -> Channel C
+win.NgShell.go('channel', { channel: { channelId: '333', login: 'chanC', displayName: 'ChanC' } });
+ok(openChCalls[openChCalls.length - 1] === '333' && win.NgShell.state().itemsCount === 1,
+  'Opening Channel C from Search/Followed loads Channel C VODs');
+
+// Category Hub: Live -> Videos -> Clips
+win.NgShell.go('category', { game: { id: '509658', name: 'Just Chatting' }, tab: 'live' });
+ok(win.NgShell.state().route === 'category' && openGameCalls[openGameCalls.length - 1] === '509658' && win.NgShell.state().itemsCount === 1,
+  'Category Hub Live loads streams for numeric gameId 509658');
+win.NgShell.go('category', { game: { id: '509658', name: 'Just Chatting' }, tab: 'vod' });
+ok(win.NgShell.state().itemsCount === 1, 'Category Hub Videos loads VODs for gameId 509658');
+win.NgShell.go('category', { game: { id: '509658', name: 'Just Chatting' }, tab: 'clip' });
+ok(win.NgShell.state().itemsCount === 1, 'Category Hub Clips loads Clips for gameId 509658');
+
+// Global Videos & Clips
+win.NgShell.go('videos');
+ok(win.NgShell.state().itemsCount === 1, 'Global Videos loads VOD items');
+win.NgShell.go('clips');
+ok(win.NgShell.state().itemsCount === 1, 'Global Clips loads Clip items');
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL NG-SHELL UNIT CHECKS PASSED');
 process.exit(fails ? 1 : 0);

@@ -1,6 +1,6 @@
 {
   "name": "twitch-ng",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "description": "Twitch NG (Next-Gen) — unofficial Twitch client for LG webOS Smart TVs with pitch-preserving VOD speed engine and OLED Next-Gen UI",
   "license": "GPL-3.0-only",

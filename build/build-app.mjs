@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * build-app.mjs 2.0.0 - standalone webOS IPK: the TV web app with sttv-speed built in (optional Twitch NG app layer).
+ * build-app.mjs 2.0.1 - standalone webOS IPK: the TV web app with sttv-speed built in (optional Twitch NG app layer).
  * Base: a SmartTwitchWebOSTV checkout (webOS wrapper app + webosCompatBridge.js + the bundled web app in release/),
  * used as is except:
  *   release/index.html   + <script src="githubio/js/sttv-speed.js?v=X" data-v2b="auto"> right after the bridge tag
@@ -247,19 +247,34 @@ function ngMain(T) {
             'for(i=0;i<keys.length;i++)if(raw[keys[i]]&&Array.isArray(raw[keys[i]]))items.push({id:keys[i],data:raw[keys[i]]});' +
             'return{key:k,loading:!!sc.loadingData,ended:!!sc.dataEnded,empty:!!sc.emptyContent,status:!!sc.status,firstRunEnd:!!sc.FirstRunEnd,' +
             'screenType:sc.screenType,lastRefresh:sc.lastRefresh||0,periodPos:sc.periodPos||2,highlight:!!sc.highlight,itemsCount:items.length,items:items}},' +
-            'loadScreen:function(k,force){try{d.Main_Go=k;var sc=M&&M[k];if(!sc)return!1;var hasItems=sc.DataObj&&Object.keys(sc.DataObj).length>0;var fresh=!force&&sc.status&&sc.lastRefresh&&((new Date).getTime()-sc.lastRefresh<90000)&&hasItems;if(force||!sc.status||(!fresh&&!hasItems)){z9(k);return!0}if(window.NgShell&&NgShell.onData)setTimeout(function(){NgShell.onData(k)},0);return!0}catch(x){return!1}},' +
+            'loadScreen:function(k,force){try{d.Main_Go=k;var sc=M&&M[k];if(!sc)return!1;' +
+            'if((k===PS||k===MS)&&sc.lastselectedChannel!==d.Main_selectedChannel_id){sc.lastselectedChannel=d.Main_selectedChannel_id;sc.OffSetPos=0;sc.extraoffset=0;sc.DataObj={};sc.status=!1;sc.FirstRunEnd=!1;sc.cursor=null;sc.dataEnded=!1;force=!0}' +
+            'if((k===OS||k===TS||k===DS)&&sc.gameSelected_Id!==d.Main_gameSelected_id){sc.gameSelected_Id=d.Main_gameSelected_id;sc.gameSelected_name=d.Main_gameSelected;sc.DataObj={};sc.status=!1;sc.FirstRunEnd=!1;sc.cursor=null;sc.dataEnded=!1;sc.isReloadScreen=!0;force=!0}' +
+            'if((k===CS||k===jS||k===IS||k===GS)&&sc.lastData!==d.Search_data){sc.lastData=d.Search_data;sc.DataObj={};sc.status=!1;sc.FirstRunEnd=!1;sc.cursor=null;sc.dataEnded=!1;force=!0}' +
+            'if(!force&&sc.loadingData)return!0;' +
+            'var hasItems=sc.DataObj&&Object.keys(sc.DataObj).length>0;' +
+            'var fresh=!force&&sc.status&&sc.lastRefresh&&((new Date).getTime()-sc.lastRefresh<90000)&&hasItems;' +
+            'if(force||!sc.status||!fresh){if(k===OS||k===TS||k===DS)sc.isReloadScreen=!0;z9(k);return!0}' +
+            'if(window.NgShell&&NgShell.onData)setTimeout(function(){NgShell.onData(k)},0);return!0}catch(x){return!1}},' +
             'loadMore:function(k){try{var sc=M&&M[k];if(sc&&!sc.loadingData&&!sc.dataEnded){T9(k);return!0}}catch(x){}return!1},' +
-            'setPeriod:function(k,pos){try{var sc=M&&M[k];if(!sc)return!1;sc.periodPos=pos;if(k===wS)g("Clip_periodPos",pos);else if(k===yS)g("vod_periodPos",pos);z9(k);return!0}catch(x){return!1}},' +
-            'setHighlight:function(k,on){try{var sc=M&&M[k];if(!sc)return!1;sc.highlight=!!on;if(k===yS)g("Vod_highlight",on?"true":"false");z9(k);return!0}catch(x){return!1}},' +
+            'setPeriod:function(k,pos){try{var sc=M&&M[k];if(!sc)return!1;sc.periodPos=pos;' +
+            'if(k===wS)g("Clip_periodPos",pos);else if(k===yS)g("vod_periodPos",pos);else if(k===PS)g("ChannelVod_periodPos",pos);else if(k===MS)g("ChannelClip_periodPos",pos);else if(k===TS)g("AGameVod_periodPos",pos);else if(k===DS)g("AGameClip_periodPos",pos);' +
+            'if(k===OS||k===TS||k===DS)sc.isReloadScreen=!0;z9(k);return!0}catch(x){return!1}},' +
+            'setHighlight:function(k,on){try{var sc=M&&M[k];if(!sc)return!1;sc.highlight=!!on;' +
+            'if(sc.highlightSTR)g(sc.highlightSTR,on?"true":"false");else if(k===yS)g("Vod_highlight",on?"true":"false");' +
+            'if(k===OS||k===TS||k===DS)sc.isReloadScreen=!0;z9(k);return!0}catch(x){return!1}},' +
             'setSearchQuery:function(q){try{d.Search_data=String(q||"");return!0}catch(x){return!1}},' +
-            'openChannel:function(info){try{if(!info)return!1;d.Main_selectedChannel=String(info.login||"");d.Main_selectedChannelDisplayname=String(info.displayName||info.login||"");' +
-            'd.Main_selectedChannel_id=String(info.id||"");d.Main_selectedChannelLogo=String(info.logo||"");d.Main_selectedChannelPartner=!!info.partner;' +
-            'd.Main_Go=VS;kb();if(M&&M[PS])z9(PS);if(M&&M[MS])M[MS].status=!1;return!0}catch(x){return!1}},' +
+            'openChannel:function(info){try{if(!info)return!1;var cid=String(info.id||"");d.Main_selectedChannel=String(info.login||"");d.Main_selectedChannelDisplayname=String(info.displayName||info.login||"");' +
+            'd.Main_selectedChannel_id=cid;d.Main_selectedChannelLogo=String(info.logo||"");d.Main_selectedChannelPartner=!!info.partner;' +
+            'd.Main_Go=VS;kb();var ks=[PS,MS],i,sc;for(i=0;i<ks.length;i++){sc=M&&M[ks[i]];if(sc){sc.lastselectedChannel=cid;sc.OffSetPos=0;sc.extraoffset=0;sc.DataObj={};sc.status=!1;sc.FirstRunEnd=!1;sc.cursor=null;sc.dataEnded=!1}}' +
+            'if(M&&M[PS])z9(PS);return!0}catch(x){return!1}},' +
             'getChannelInfo:function(){return{id:d.Main_selectedChannel_id||"",login:d.Main_selectedChannel||"",displayName:d.Main_selectedChannelDisplayname||"",' +
             'logo:d.Main_selectedChannelLogo||"",partner:!!d.Main_selectedChannelPartner,banner:typeof _b==="string"?_b:"",offlineImg:typeof hb==="string"?hb:"",' +
-            'bio:typeof pb==="string"?pb:"",followers:typeof cb==="number"||typeof cb==="string"?cb:"",isFollowing:!!M_,live:db&&db.length?db[0]:null}},' +
+            'bio:typeof pb==="string"?pb:"",followers:typeof cb==="number"||typeof cb==="string"?cb:"",isFollowing:!!M_,live:db&&db.length?{id:db[0].id||"",game_name:db[0].game_name||"",title:db[0].title||"",viewer_count:db[0].viewer_count||0,raw:(W1&&W1.length?W1:oJ(db[0]))}:null}},' +
             'toggleChannelFollow:function(){try{if(Ug()){O_=!1;T_=d.Main_selectedChannel_id;(M_?ag:Z_)();return!0}}catch(x){}return!1},' +
-            'openGame:function(id,name){try{d.Main_gameSelected_id=String(id||"");d.Main_gameSelected=String(name||"");d.Main_Go=OS;fH();if(M&&M[OS])z9(OS);if(M&&M[TS])M[TS].status=!1;if(M&&M[DS])M[DS].status=!1;return!0}catch(x){return!1}},' +
+            'openGame:function(id,name){try{var gid=String(id||""),gname=String(name||"");d.Main_gameSelected_id=gid;d.Main_gameSelected=gname;d.Main_OldGameSelected=gid;d.Main_Go=OS;fH();' +
+            'var ks=[OS,TS,DS],i,sc;for(i=0;i<ks.length;i++){sc=M&&M[ks[i]];if(sc){sc.gameSelected_Id=gid;sc.gameSelected_name=gname;sc.DataObj={};sc.status=!1;sc.FirstRunEnd=!1;sc.cursor=null;sc.dataEnded=!1;sc.isReloadScreen=!0}}' +
+            'if(M&&M[OS])z9(OS);return!0}catch(x){return!1}},' +
             'getGameFollow:function(){return!!pH},' +
             'toggleGameFollow:function(){try{if(Rg()){AH();return!0}}catch(x){}return!1},' +
             'playLive:function(data,screenName){try{if(!data)return!1;n3();s=data;I.data=data;d.Play_isHost=!1;Wj();W7("live",s[6],s[3],s[15],screenName||"Live");return!0}catch(x){return!1}},' +

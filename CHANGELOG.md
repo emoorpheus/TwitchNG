@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-25
+
+Patch release fixing contextual screen initialization across Channel Hub and Category Hub (engine stays **`sttv-speed 1.4.0`**).
+
+### Added
+- **Channel & Category Hub Filter Pills:** Added right-side `Past Broadcasts` / `Highlights` pills for VODs and period pills (`24h` / `7d` / `30d` / `All time`) for Clips inside Channel Hub and Category Hub, persisting the matching upstream storage keys in `TwitchNGCore.setHighlight()` / `setPeriod()`.
+
+### Fixed
+- **Empty Channel Hub VODs & Clips (`build/build-app.mjs`):** `TwitchNGCore.openChannel()` now initializes `lastselectedChannel` on both `M[PS]` (VODs) and `M[MS]` (Clips) and resets `DataObj`, `FirstRunEnd`, `cursor`, and `dataEnded` so GQL requests no longer send `user(id: "")` or `user(id: "undefined")`.
+- **Empty Category Hub Live & HTTP 400 on Category Clips (`build/build-app.mjs`):** `TwitchNGCore.openGame()` now initializes `gameSelected_Id`, `gameSelected_name`, and `isReloadScreen = !0` on `M[OS]`, `M[TS]`, and `M[DS]` so Helix requests no longer send `game_id=undefined`.
+- **Self-Healing Contextual Cache & Loading State:** `TwitchNGCore.loadScreen()` now detects stale `lastselectedChannel`, `gameSelected_Id`, or `lastData` mismatches, guards duplicate in-flight loads, and forces a clean reload; `NgShell` computes `loading = st.loading && !items.length` so channel/category switches show a skeleton grid instead of flashing an empty state.
+- **Channel Hub "Watch Live" Button & Route Sync:** `TwitchNGCore.getChannelInfo().live` now exposes `.raw` (`W1` / `oJ(db[0])`) so "Watch Live" launches playback; `NgShell.go('channel'|'category', opts)` and `popHistory()` keep `channelCtx` / `gameCtx` synced with `TwitchNGCore`.
+
 ## [2.0.0] - 2026-12-25
 
 Major release of **Twitch NG (Next-Gen)** with engine **`sttv-speed 1.4.0`**: unified webOS input router (`NgInput`), Clip pitch-preserving speed on webOS 25 via progressive MP4 → fMP4 remux and HTTP `206` range streaming, CMAF fMP4 VOD audio stripping, TV-native remote superpowers, Magic Remote polish, and major cold-launch and navigation performance gains.

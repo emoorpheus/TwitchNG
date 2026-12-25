@@ -59,7 +59,7 @@ Twitch NG объединяет возможности десктопного п�
 
 ## 📸 Скриншоты интерфейса
 
-Скриншоты демонстрируют интерфейс релиза Twitch NG 2.0.0 на экране телевизора LG OLED в разрешении 1080p. Все карточки, каналы и превью отражают реальную трансляцию данных Twitch.
+Скриншоты демонстрируют интерфейс релиза Twitch NG 2.0.1 на экране телевизора LG OLED в разрешении 1080p. Все карточки, каналы и превью отражают реальную трансляцию данных Twitch.
 
 <table align="center" width="100%">
   <tr>
@@ -130,7 +130,7 @@ Twitch NG объединяет возможности десктопного п�
 
 | Файл пакета | Поддерживаемая webOS | Архитектура | Размер |
 |---|---|---|---|
-| **`com.twitchng.tv_2.0.0_all.ipk`** | **webOS 3.0+ \| 22+ \| 24+ \| 25+** | Универсальный (любые смарт-ТВ LG) | **~1.2 МБ** *(Автономный клиент)* |
+| **`com.twitchng.tv_2.0.1_all.ipk`** | **webOS 3.0+ \| 22+ \| 24+ \| 25+** | Универсальный (любые смарт-ТВ LG) | **~1.2 МБ** *(Автономный клиент)* |
 
 ---
 
@@ -139,19 +139,19 @@ Twitch NG объединяет возможности десктопного п�
 Телевизор должен быть переведён в **Режим разработчика (Developer Mode)** или иметь **Root** (например, через [webosbrew.org](https://webosbrew.org)).
 
 ### Способ 1: webOS Dev Manager (рекомендуется)
-1. Скачайте файл `com.twitchng.tv_2.0.0_all.ipk` со страницы [Releases](https://github.com/emoorpheus/TwitchNG/releases).
+1. Скачайте файл `com.twitchng.tv_2.0.1_all.ipk` со страницы [Releases](https://github.com/emoorpheus/TwitchNG/releases).
 2. Запустите [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) на компьютере.
 3. Нажмите кнопку **Install...**, выберите файл `.ipk` и дождитесь уведомления об успешной установке.
 
 ### Способ 2: Через консоль webOS CLI (ares-cli)
 ```bash
-ares-install -d tv com.twitchng.tv_2.0.0_all.ipk
+ares-install -d tv com.twitchng.tv_2.0.1_all.ipk
 ares-launch -d tv com.twitchng.tv
 ```
 
 ### Способ 3: Для ТВ с Root-доступом по SSH
 ```bash
-scp com.twitchng.tv_2.0.0_all.ipk root@$TV_HOST:/tmp/com.twitchng.tv.ipk
+scp com.twitchng.tv_2.0.1_all.ipk root@$TV_HOST:/tmp/com.twitchng.tv.ipk
 ssh root@$TV_HOST 'luna-send -n 1 luna://com.webos.appInstallService/dev/install "{\"id\":\"com.twitchng.tv\",\"ipkUrl\":\"/tmp/com.twitchng.tv.ipk\",\"subscribe\":false}"'
 ```
 
@@ -205,7 +205,7 @@ npm run build
 ```
 
 Собранный установочный файл появится в каталоге `dist/`:
-- `dist/com.twitchng.tv_2.0.0_all.ipk`
+- `dist/com.twitchng.tv_2.0.1_all.ipk`
 
 ---
 
