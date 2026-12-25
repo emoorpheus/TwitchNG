@@ -244,6 +244,10 @@ const muxed = await page.evaluate(async () => {
     MediaSource.prototype.addSourceBuffer = function(mime) {
       capturedMime = mime;
       const fakeSb = {
+        timestampOffset: 0,
+        appendWindowStart: 0,
+        appendWindowEnd: Infinity,
+        buffered: { length: 0, start: () => 0, end: () => 0 },
         appendBuffer(data) {
           const u8 = new Uint8Array(data);
           const tops = topBoxes(u8);
@@ -300,6 +304,8 @@ const muxed = await page.evaluate(async () => {
       v.removeAttribute('src'); v.load(); v.remove();
     } else {
       const fakeMs = Object.create(MediaSource.prototype);
+      Object.defineProperty(fakeMs, 'duration', { get: () => NaN, set: () => {}, configurable: true });
+      Object.defineProperty(fakeMs, 'sourceBuffers', { get: () => ({ length: 0, item: () => undefined }), configurable: true });
       const sb = fakeMs.addSourceBuffer(unquotedIn);
       sb.appendBuffer(initSeg);
       sb.appendBuffer(fragSeg);
