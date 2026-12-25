@@ -116,17 +116,11 @@
             newsTitle: 'Что нового',
             aboutLabel: 'О приложении',
             news: [
-                'Twitch NG 2.0.1: исправлен пустой список видео (VOD) и клипов в хабе канала, а также пустые эфиры и ошибка HTTP 400 для клипов в хабе категории.',
-                'Исправлена кнопка «Смотреть эфир» в хабе канала (передача сырого объекта стрима в playLive) и сброс кэша при переключении между каналами и категориями.',
-                'В хабах канала и категории добавлены фильтры «Прошедшие трансляции / Лучшие моменты» для видео и выбор периода для клипов.',
-                'Twitch NG 2.0.0: полностью собственный ТВ-интерфейс (NgShell, NgPlayer, NgInput) на единой дизайн-системе OLED True-Black.',
-                'Скорость клипов 0.25–2× с сохранением высоты звука (движок 1.4.0): ремукс MP4 → video-only fMP4 поверх v2b MSE и WSOLA для аудио, с безопасным откатом к 1× при ошибке.',
-                'Переключение эфиров кнопками CH+ / CH− с карточкой Zap HUD и защитой от лишних перезапусков (дебаунс 400 мс).',
-                'Цветные кнопки пульта LG в плеере: Красная — чат, Зелёная — скорость (VOD/клипы), Жёлтая — качество, Синяя — статистика потока.',
-                'Удобство просмотра: память скорости VOD/клипов, настраиваемый шаг перемотки (Авто / 10 / 15 / 30 / 60 с) и приглушённый мини-индикатор скорости в углу экрана.',
-                'Полная поддержка Magic Remote: плавная прокрутка колесом в сетках, меню, настройках и шторках, перемотка кликом по таймлайну с предпросмотром времени.',
-                'Безопасный переключатель OLED-темы: больше не выбрасывает из нового интерфейса; переход к классическому виду требует подтверждения и перезагрузки.',
-                'Ускорена работа OSD плеера: обновление кнопок дока на месте вместо пересборки DOM каждые 500 мс.'
+                'Twitch NG 2.0.1: исправлены пустые видео (VOD) и клипы в хабе канала, а также эфиры и HTTP 400 для клипов в хабе категории.',
+                'Исправлена кнопка «Смотреть эфир» в хабе канала и сброс кэша при переключении между каналами и категориями.',
+                'В хабах канала и категории добавлены фильтры «Прошедшие трансляции / Лучшие моменты» и выбор периода клипов.',
+                'Из 2.0.0: собственный OLED-интерфейс (NgShell, NgPlayer, NgInput), CH± заппинг, цветные кнопки пульта и колесо Magic Remote.',
+                'Движок 1.4.0: скорость 0.25–2× на VOD (включая fMP4) и клипах на webOS 25 с сохранением высоты звука.'
             ],
             preNote: 'Предварительная версия: 1.0.0 станет релизом, когда все найденные проблемы будут исправлены.'
         },
@@ -151,17 +145,11 @@
             newsTitle: 'What\'s new',
             aboutLabel: '',
             news: [
-                'Twitch NG 2.0.1: fixed empty Channel Hub Videos (VODs) and Clips, plus empty Category Hub Live streams and HTTP 400 on Category Clips.',
-                'Fixed Channel Hub "Watch Live" button (passing raw stream array to playLive) and cache reset when switching channels or categories.',
-                'Added Past Broadcasts / Highlights filter pills for VODs and period pills for Clips inside Channel and Category hubs.',
-                'Twitch NG 2.0.0: complete self-owned 10-foot UI (NgShell, NgPlayer, NgInput) on a unified True-Black OLED design system.',
-                'Pitch-preserving Clip speed 0.25–2× (engine 1.4.0): MP4 → video-only fMP4 remux over v2b MSE with direct AAC WSOLA audio, safely falling back to 1× if unsupported.',
-                'Live channel zapping with CH+ / CH−, OLED-safe Zap HUD card, and 400 ms settle debounce.',
-                'LG remote color hotkeys in the player: Red — chat, Green — speed (VOD/clips), Yellow — quality, Blue — playback stats.',
-                'Playback QoL: remember VOD/clip speed, configurable D-pad seek step (Auto / 10s / 15s / 30s / 60s), and a burn-in-safe mini speed badge.',
-                'Magic Remote polish: throttled wheel scrolling across grids, drawer, settings and player drawers, plus timeline click-to-seek with hover preview.',
-                'Safe OLED surface toggle: switching tint never unmounts the UI; switching to the legacy layout requires confirmation and reload.',
-                'Smoother Player OSD: dock buttons update in place instead of rebuilding DOM every 500 ms.'
+                'Twitch NG 2.0.1: fixed empty Channel Hub Videos (VODs) and Clips, plus Category Hub Live streams and HTTP 400 on Category Clips.',
+                'Fixed Channel Hub "Watch Live" button and cache reset when switching channels or categories.',
+                'Added Past Broadcasts / Highlights filters and Clip period pills inside Channel and Category hubs.',
+                'From 2.0.0: self-owned OLED UI (NgShell, NgPlayer, NgInput), CH± zapping, color hotkeys, and Magic Remote wheel/seek.',
+                'Engine 1.4.0: pitch-preserving 0.25–2× speed on VODs (incl. fMP4) and webOS 25 Clips.'
             ],
             preNote: 'Pre-release: 1.0.0 becomes a release once every reported issue is fixed.'
         }
