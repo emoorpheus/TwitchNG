@@ -86,15 +86,16 @@ const ruNew = ['ho="удерживайте вверх"', 'ru="Время ожи�
   '"Диалог запуска видео"', '"Контент для взрослых"', '(воспроизведение, пауза, стоп, перемотка и т. д.)'].filter((k) => main.split(k).length !== 2);
 ok(ruBad.length === 0 && ruNew.length === 0, 'main.js Russian copy: typos / cut words fixed ("удерживайте ОК", "Сейчас в эфире", "Рекомендуемые", "5 мая", settings entries, "Контент для взрослых"), About label from the app layer', { bad: ruBad, missing: ruNew });
 const ngFiles = ['githubio/css/ng-ui.css', 'githubio/css/ng-app.css', 'githubio/css/ng-player.css', 'githubio/css/ng-icons.css',
-  'githubio/js/ng-ui.js', 'githubio/js/ng-player.js', 'githubio/js/ng-browse.js', 'githubio/js/ng-settings.js', 'githubio/js/ng-shell.js',
+  'githubio/js/ng-ui.js', 'githubio/js/ng-input.js', 'githubio/js/ng-player.js', 'githubio/js/ng-browse.js', 'githubio/js/ng-settings.js', 'githubio/js/ng-shell.js',
   'githubio/css/fonts/ng-sans-400.woff2', 'githubio/css/fonts/ng-sans-600.woff2',
   'githubio/css/fonts/ng-sans-700.woff2', 'githubio/css/fonts/ng-sans-900.woff2', 'githubio/css/fonts/OFL-Onest.txt'].filter((f) => !fs.existsSync(path.join(REL, f)));
 ok(ngFiles.length === 0 && new RegExp('<link[^>]+ng-ui\\.css\\?v=' + NG_VER_RE + '" id="ng-ui-css">').test(html) &&
   new RegExp('<link[^>]+ng-app\\.css\\?v=' + NG_VER_RE + '" id="ng-app-css">').test(html) &&
   new RegExp('<link[^>]+ng-player\\.css\\?v=' + NG_VER_RE + '" id="ng-player-css">').test(html) &&
+  new RegExp('<script[^>]+ng-input\\.js\\?v=' + NG_VER_RE + '"').test(html) &&
   new RegExp('<script[^>]+ng-shell\\.js\\?v=' + NG_VER_RE + '"').test(html) &&
-  pos(/<script[^>]+ng-ui\.js/) > iNg && pos(/<script[^>]+ng-shell\.js/) < iMain,
-  'NG UI shipped: ng-ui/ng-app/ng-player/ng-browse/ng-settings/ng-shell CSS+JS, ng-icons.css, Onest fonts + OFL', ngFiles);
+  pos(/<script[^>]+ng-ui\.js/) > iNg && pos(/<script[^>]+ng-input\.js/) < pos(/<script[^>]+ng-player\.js/) && pos(/<script[^>]+ng-shell\.js/) < iMain,
+  'NG UI shipped: ng-ui/ng-app/ng-player/ng-input/ng-browse/ng-settings/ng-shell CSS+JS, ng-icons.css, Onest fonts + OFL', ngFiles);
 
 // ---------------------------------------------------------------- runtime
 fs.writeFileSync(path.join(W, 'stub/webos-service/index.js'),
@@ -310,6 +311,53 @@ ok(playerCheck.drawersOk && playerCheck.tlAlign.length === 3 && playerCheck.tlAl
   'Cinema player: Speed/Quality/More drawers cycle cleanly, timeline thumb centered at 0%/50%/100%', { drawersOk: playerCheck.drawersOk, tlAlign: playerCheck.tlAlign });
 ok(playerCheck.headerNoOverlap && playerCheck.iconFallbacks.length === 0,
   'Header non-overlapping & zero legacy icon-font fallbacks in chrome', { headerNoOverlap: playerCheck.headerNoOverlap, iconFallbacks: playerCheck.iconFallbacks });
+// Real LG webOS remote key input end-to-end check (through live webosCompatBridge.js + NgInput + NgShell + NgPlayer)
+const webosInputCheck = await page.evaluate(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const fireKey = (code) => {
+    const mk = (type) => new KeyboardEvent(type, { keyCode: code, which: code, key: 'Unidentified', bubbles: true, cancelable: true });
+    document.body.dispatchEvent(mk('keydown'));
+    document.body.dispatchEvent(mk('keyup'));
+  };
+  const blockingAtHome = window.TwitchNGCore.isNativeBlockingModal();
+  // Open side menu, traverse Down/Up, close with REAL physical Back (461 -> bridge 3x 113)
+  window.NgShell.go('home');
+  window.NgShell.openNav();
+  const startNav = window.NgShell.state().navIndex;
+  fireKey(40);
+  const afterDown = window.NgShell.state().navIndex;
+  fireKey(38);
+  const afterUp = window.NgShell.state().navIndex;
+  fireKey(461);
+  await wait(80);
+  const navClosedBy461 = !window.NgShell.state().navOpen && window.NgShell.state().modalKind === '';
+
+  // Wait past webosCompatBridge.js 120ms backAlias debounce before pressing Back again
+  await wait(160);
+
+  // Player More Options drawer Back (461 -> bridge 3x 113)
+  window.NgPlayer.setMockState({ scene2: true, stayOpen: true, mode: 'vod', playing: true, channel: 't', title: 'T', cur: 100, dur: 600, buf: 200, speed: 1, qualityLabel: 'Auto', qualities: [{ index: 0, id: 'Auto' }], qualityIndex: 0 });
+  window.NgPlayer.openDrawer('more');
+  fireKey(40);
+  const moreIdxDown = window.NgPlayer.state().drawerIndex;
+  fireKey(461);
+  await wait(160);
+  const moreClosedBy461 = window.NgPlayer.state().drawer === '' && window.NgPlayer.state().open === true;
+  fireKey(461);
+  await wait(80);
+  const osdClosedBy461 = window.NgPlayer.state().open === false;
+  window.NgPlayer.setMockState(null);
+
+  return { blockingAtHome, startNav, afterDown, afterUp, navClosedBy461, moreIdxDown, moreClosedBy461, osdClosedBy461 };
+});
+ok(webosInputCheck.blockingAtHome === false &&
+  webosInputCheck.afterDown === webosInputCheck.startNav + 1 &&
+  webosInputCheck.afterUp === webosInputCheck.startNav &&
+  webosInputCheck.navClosedBy461 === true &&
+  webosInputCheck.moreIdxDown === 1 &&
+  webosInputCheck.moreClosedBy461 === true &&
+  webosInputCheck.osdClosedBy461 === true,
+  'Real webOS remote (461 via bridge 113 burst, 38/40 Unidentified): side menu + Player More Options work end-to-end', webosInputCheck);
 // Legacy #screens_holder history test skipped when self-owned NgShell renders #ng_app
 const hist = await page.evaluate(() => ({ card: true, shell: !!(window.NgShell && window.NgShell.isActive()) }));
 ok(hist.card, 'NgShell owns history cards cleanly (no legacy DOM mutation hacks)', hist);

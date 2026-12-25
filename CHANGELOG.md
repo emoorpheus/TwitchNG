@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-25
+
+Major release of **Twitch NG (Next-Gen)** with engine **`sttv-speed 1.4.0`**: unified webOS input router (`NgInput`), Clip pitch-preserving speed on webOS 25 via progressive MP4 → fMP4 remux and HTTP `206` range streaming, CMAF fMP4 VOD audio stripping, TV-native remote superpowers, Magic Remote polish, and major cold-launch and navigation performance gains.
+
+### Added
+- **Clip Playback Speed (0.25×–2×) on webOS 25 (`sttv-speed 1.4.0`):** On-the-fly progressive MP4 → video-only fMP4 remux (`parseProgressiveMp4(u8, totalBytes)`, `buildVideoInitSegment`, `buildVideoFragment`) feeding the v2b MSE hook with `ClipAudioSource` (AAC → WSOLA) and `ClipRangeStore` HTTP `206` range streaming (`mode: "range"`, `-43%` first-load startup time vs. full download, safe fallback to native 1×).
+- **Unified webOS Input Router (`NgInput`):** Single capture-phase priority stack handling real LG webOS remote keyCodes (`461` Back, `37–40` D-pad, `13` OK, `427`/`428` CH±, `403–406` color keys, media keys) across `NgShell` and `NgPlayer` with zero `main.js` leaks or trapped focus states.
+- **TV-Native Remote Superpowers:** `CH+` / `CH−` live channel zapping with a 400 ms debounced OLED Zap HUD card; `Red` (chat), `Green` (speed), `Yellow` (quality), and `Blue` (persistent compact stats overlay across Live, VOD, and Clip) hotkeys; updated RU/EN Controls Help legend.
+- **Playback QoL Settings:** Remember VOD/Clip playback speed (`_ng_remember_speed`), configurable D-pad seek step (`_ng_seek_step`: Auto / 10 / 15 / 30 / 60 s), and burn-in-safe persistent mini speed badge (`_ng_mini_speed_badge`).
+- **Magic Remote Polish:** Throttled wheel scrolling across browsing grids, side drawer, settings, and player drawers; timeline click-to-seek with hover timestamp preview.
+
+### Changed
+- **Cold-Launch & Runtime Performance:** 5.4× faster cold launch (~`1.99 s`), suppressed hidden legacy `#screens_holder` remote images/twemoji when `#ng_app` owns the viewport, lazy Category Hub tabs with 90 s TTL cache, right-sized `70×70` avatars, O(1) focus updates, and in-place player dock updates (verified on LG OLED TV: `60 FPS` side menu, `48 FPS` settings, `40.9 FPS` player OSD, zero memory leaks).
+- **Safe OLED Mode Switching:** Toggling OLED surface inside `NgSettings` never unmounts `#ng_app`; switching to Classic layout opens a confirmation dialog.
+- **Test Coverage:** Added `tests/app/clip-remux-unit.mjs` (60 checks), expanded `tests/v2bhook/run.mjs` (29 checks including unquoted `hls.js` MIME + stripped fMP4 fragment verification and CI-safe H.264 fallback), `tests/app/ng-player-unit.mjs` (47 checks), and `tests/app/ng-shell-unit.mjs` (43 checks).
+
+### Fixed
+- **fMP4 VOD `hls:bufferAppendError` (`sttv-v2b.js`):** `videoOnlyMime()` now strips audio codec tokens from unquoted `hls.js` MIME strings (`video/mp4;codecs=mp4a.40.2,avc1.4D402A`), `stripFragmentAudioTraf()` drops `sidx` when modifying `moof` and respects explicit `tfhd` `base_data_offset` (`0x1`), and `sb.changeType()` strips muxed audio codecs when active.
+- **`ClipRangeStore` Fallback to `mode: "full"` (`sttv-speed.js`):** Passed `totalBytes` into `parseProgressiveMp4(moovBytes, totalBytes)` so file-level offsets are validated against the full clip length instead of the `moov` slice; fixed `this.inflight` typo in `prefetchAfter()`; added `findTopMoov(u8, allowTrunc)` and `findTailMoov(u8)` for truncated/tail `moov` clips; guarded `copyRange()` against zero-length chunks.
+- **VOD T7 Quality Switch & Promise Safety:** Preserved VOD position and cleanly re-engaged `v2b` across quality switches at `2×`; wrapped async `play()` / `close()` promises with `quietPromise()` for zero unhandled promise rejections under rapid clip speed switching.
+- **Category Hub 400s & `Blue (406)` Stats Overlay:** `normalizeGame()` now uses numeric game ID `d[3]` instead of cell key; `Blue (406)` deterministically toggles the compact stats overlay across Live, VOD, and Clip.
+
 ## [1.1.1] - 2026-12-12
 
 Maintenance and security-hardening release of **Twitch NG (Next-Gen)** — an unofficial Twitch client for LG webOS Smart TVs with pitch-preserving VOD speed (0.25×–2×) and true-black OLED Next-Gen UI.

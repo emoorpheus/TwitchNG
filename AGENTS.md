@@ -5,10 +5,10 @@ Canonical instructions for AI coding agents (Codex, Claude Code, Gemini CLI, ...
 
 ## Project
 
-- **sttv-speed**: pitch-preserving VOD playback speed (0.25-2x) for SmartTwitchTV on LG webOS 24/25. The engine
-  hooks the app's player; where the TV ignores `playbackRate` (webOS 25 native HLS) it switches to **v2b**: a private
-  hls.js 1.5.20 + MSE timeline compression, audio through WebAudio WSOLA.
-- **Twitch NG (Next-Gen)**: a separate webOS app (`com.twitchng.tv`, version 1.1.1), built
+- **sttv-speed**: pitch-preserving VOD & Clip playback speed (0.25-2x) for SmartTwitchTV on LG webOS 24/25. The engine
+  hooks the app's player; where the TV ignores `playbackRate` (webOS 25 native HLS / MP4 clips) it switches to **v2b**: a private
+  hls.js 1.5.20 (VOD) or MP4 → video-only fMP4 remux (clips) + MSE timeline compression, audio through WebAudio WSOLA.
+- **Twitch NG (Next-Gen)**: a separate webOS app (`com.twitchng.tv`, version 2.0.0), built
   from a SmartTwitchWebOSTV checkout (TBSniller's webOS port of fgl27's SmartTwitchTV) + the engine + the brand layer.
 - License GPL-3.0 (upstream). Not affiliated with Twitch.
 
@@ -16,10 +16,10 @@ Canonical instructions for AI coding agents (Codex, Claude Code, Gemini CLI, ...
 
 | Path | What |
 | --- | --- |
-| `sttv-speed/sttv-speed.js` | engine, ES5, `VERSION` here (e.g. `1.3.9`) |
+| `sttv-speed/sttv-speed.js` | engine, ES5, `VERSION` here (`1.4.0`) |
 | `sttv-speed/sttv-v2b.js` | v2b MSE hook, ES2015, GPL-3.0-only; `sttv-hls.min.js` vendored hls.js (do not edit) |
 | `brand/twitchng/web/twitchng.{js,css}` | Twitch NG layer, ES5: intro, OLED preset, About, What's new; `PRE_N` here |
-| `brand/twitchng/web/ng-app.css`, `ng-browse.js`, `ng-settings.js`, `ng-shell.js`, `ng-player.{css,js}`, `ng-ui.{css,js}`, `ng-icons.css`, `fonts/` | Self-owned 10-foot app shell (`window.NgShell` / `NgBrowse` / `NgSettings`) + self-owned cinema player (`window.NgPlayer`) driving `window.TwitchNGCore` (`DESIGN.md`); 131 sharp Lucide icons via `tools/make-ng-icons.mjs`, Onest via `tools/make-ng-fonts.py`, real-DOM screenshots via `tools/ui-lab.mjs` |
+| `brand/twitchng/web/ng-app.css`, `ng-browse.js`, `ng-settings.js`, `ng-shell.js`, `ng-input.js`, `ng-player.{css,js}`, `ng-ui.{css,js}`, `ng-icons.css`, `fonts/` | Self-owned 10-foot app shell (`window.NgShell` / `NgBrowse` / `NgSettings`), shared webOS input router (`window.NgInput`), and cinema player (`window.NgPlayer`) driving `window.TwitchNGCore` (`DESIGN.md`); 131 sharp Lucide icons via `tools/make-ng-icons.mjs`, Onest via `tools/make-ng-fonts.py`, real-DOM screenshots via `tools/ui-lab.mjs` |
 | `brand/twitchng/src/` | brand generator: `make_assets.py` (SVG + generated blocks) and `render.mjs` (PNG) |
 | `build/build-app.mjs` | builds the IPK from a SmartTwitchWebOSTV checkout (exact `main.js` patches with count checks) |
 | `deploy/` | `install.sh` / `rollback.sh` (patch the stock app over SSH), `service/sttv_media_fetch.js` (Luna media fetch) |
@@ -33,8 +33,8 @@ Canonical instructions for AI coding agents (Codex, Claude Code, Gemini CLI, ...
 
 ```sh
 node build/build-app.mjs --repo <SmartTwitchWebOSTV checkout> --brand twitchng --out dist-ng [--ares <ares-package>]
-#   -> dist-ng/com.twitchng.tv_1.1.1_all.ipk + SHA256SUMS + build-info.json
-sh tests/run-all.sh dist-ng/com.twitchng.tv_1.1.1_all.ipk [logDir]     # the gate: every line must be "ok"
+#   -> dist-ng/com.twitchng.tv_2.0.0_all.ipk + SHA256SUMS + build-info.json
+sh tests/run-all.sh dist-ng/com.twitchng.tv_2.0.0_all.ipk [logDir]     # the gate: every line must be "ok"
 node tests/hygiene.mjs                                                  # nothing private in the repo (part of run-all)
 python3 brand/twitchng/src/make_assets.py && node brand/twitchng/src/render.mjs   # after any brand change
 ```
@@ -52,7 +52,7 @@ A single suite: `node tests/unit.mjs`, `node tests/app/twitchng.mjs <ipk>`, ... 
    test to make it pass; if a test is wrong, say why in the commit.
 3. **Before handing over a build**: `sh tests/run-all.sh <ipk>` is all `ok`; deliver the IPK with its SHA-256.
 4. **Versions live in one place each**: engine `VERSION` in `sttv-speed.js`, `VERSION` in `twitchng.js`
-   (app version 1.1.1; `build/build-app.mjs`, `ng-ui.js`, `probe check`, and tests read it dynamically). A release also needs: the `twitchng.js` header line + What's new (ru and en), the `package.json` version, the README
+   (app version 2.0.0; `build/build-app.mjs`, `ng-ui.js`, `probe check`, and tests read it dynamically). A release also needs: the `twitchng.js` header line + What's new (ru and en), the `package.json` version, the README
    title + status row + section, the `CODEX_TV_TEST.md` header and "what changed".
 5. **Generated code is generated**: the `<ng-logo>` block in `twitchng.js`, `brand/twitchng/variants/**`, icons and
    splash come from `make_assets.py` / `render.mjs`. Edit the generator, regenerate, commit both.

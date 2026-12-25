@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Modern, lightweight, ad-free standalone Twitch client for LG webOS Smart TVs</b><br>
-  Featuring pitch-preserving 0.25–2× VOD speed, Next-Gen Onest typography, 52.4 FPS smooth remote navigation, and True Black OLED mode.
+  Featuring pitch-preserving 0.25–2× VOD & Clip speed, self-owned 10-foot OLED UI, CH± live zapping, LG color hotkeys, and Magic Remote polish.
 </p>
 
 <p align="center">
@@ -38,17 +38,18 @@ Twitch NG bridges the gap between desktop Twitch browsing and the living room TV
 
 ## ✨ Features
 
-- 🎮 **Built Around the TV Remote**: Large readable cards, prominent purple focus glows, persistent side navigation rail, and fluid remote navigation calibrated at **52.4 FPS** on live LG webOS TV hardware.
-- ⚡ **Pitch-Preserving VOD Speed (0.25× – 2×)**: Bundled **STTV Speed 1.3.9** engine provides time-stretching with pitch preservation using the WSOLA algorithm across 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, and 2× speeds. Speed controls appear strictly on VODs and never clutter live broadcasts.
+- 🎮 **Self-Owned 10-Foot OLED UI (`NgShell`, `NgBrowse`, `NgSettings`, `NgInput`)**: Purpose-built true-black (`#000000`) interface with Onest typography, sharp Lucide vector icons, 2-column Settings hub, unified Search, Channel & Category hubs, and smooth navigation measured live on LG OLED TV (**5.4× faster cold launch ~2 s**, **60 FPS** side menu, **48 FPS** settings, **40.9 FPS** player OSD, zero memory leaks).
+- ⚡ **Pitch-Preserving VOD & Clip Speed (0.25× – 2×)**: Bundled **STTV Speed 1.4.0** engine provides time-stretching with pitch preservation using WSOLA across 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, and 2× speeds — including CMAF fMP4 VODs (`stripMuxedAudio` with unquoted `hls.js` MIME support and `0` `bufferAppendError`) and Clips on webOS 25 via on-the-fly MP4 → video-only fMP4 remux (`ClipRangeStore` HTTP `206` range streaming, `-43%` startup time, safe fallback to 1×, zero unhandled promise rejections).
+- 📺 **TV-Native Remote Superpowers**: Instant **CH+ / CH−** live channel zapping with a 400 ms debounced OLED Zap HUD card, **Red/Green/Yellow/Blue** LG remote hotkeys (chat, speed, quality, persistent stats overlay), configurable D-pad seek step, remembered VOD/Clip speed, and a burn-in-safe mini speed badge.
+- 🖱️ **Magic Remote Polish**: Throttled wheel scrolling across grids, side drawer, settings, and player drawers, plus timeline click-to-seek with hover timestamp preview.
 - 🔄 **Instantaneous 1× Speed Restoration**: Zero-delay transition back to native 1× playback, eliminating the 10–24 second decoder stalls and black-screen freezes common in webOS media pipelines.
 - 📈 **Dynamic Quality Step-Up**: Intelligent network recovery automatically restores high-definition stream variants after transient Wi-Fi drops once bandwidth stabilizes.
 - 🌑 **True Black OLED Mode**: Replaces washed-out greys with pure `#000000` pixels across the browse interface, player controls, and start screen to eliminate panel glow and maximize contrast.
-- 🎬 **Modern Player Interface (Stage 3)**:
-  - Minimalist centered circular Play/Pause button with focus glow.
-  - Smooth gradient progress timeline with unclipped 100% position marker.
-  - Asymmetric clip-path boundary preventing progress timeline leakage to the left during rewind.
-  - Multi-layer drop shadows on timecodes for crisp legibility over bright video content.
-  - Glass OSD controls elevated above semi-transparent chat overlays.
+- 🎬 **Cinema Player (`NgPlayer`)**:
+  - Unified floating transport & action dock with safe-area margins and precision timeline scrubbing.
+  - Slide-over drawers for **Playback Speed**, **Quality / Codecs**, and **More Options** (audio, subtitles, chat layout, stats, screen-off).
+  - Persistent compact playback stats overlay (`Blue` hotkey) across Live, VOD, and Clip modes.
+  - OLED-friendly side-by-side and overlay live chat modes.
 - 💬 **Integrated Live Chat & Channel Context**: Real-time viewer count, broadcast uptime, language tags, category badges, and chat overlay without obstructing the action.
 - 🔍 **Comprehensive Discovery**: Browse recommended rows, follow live channels, explore game categories, search channels with instant results, and browse highlights or VODs.
 - 🎛️ **Dual Language Support**: Full out-of-the-box support for both **English** and **Russian**, with automatic system locale detection and manual overrides in Settings.
@@ -58,7 +59,7 @@ Twitch NG bridges the gap between desktop Twitch browsing and the living room TV
 
 ## 📸 Screenshots
 
-Screenshots demonstrate the Twitch NG 1.1.1 release interface captured directly on 1080p LG OLED TV layout. Individual stream cards, channels, and thumbnails reflect live real-time browsing content.
+Screenshots demonstrate the Twitch NG 2.0.0 release interface captured directly on 1080p LG OLED TV layout. Individual stream cards, channels, and thumbnails reflect live real-time browsing content.
 
 <table align="center" width="100%">
   <tr>
@@ -129,7 +130,7 @@ Screenshots demonstrate the Twitch NG 1.1.1 release interface captured directly 
 
 | Package | Supported webOS | Target Architecture | Size |
 |---|---|---|---|
-| **`com.twitchng.tv_1.1.1_all.ipk`** | **webOS 3.0+ \| 22+ \| 24+ \| 25+** | Universal (All webOS Smart TVs) | **~1.2 MB** *(Standalone client)* |
+| **`com.twitchng.tv_2.0.0_all.ipk`** | **webOS 3.0+ \| 22+ \| 24+ \| 25+** | Universal (All webOS Smart TVs) | **~1.2 MB** *(Standalone client)* |
 
 ---
 
@@ -138,19 +139,19 @@ Screenshots demonstrate the Twitch NG 1.1.1 release interface captured directly 
 Ensure your TV is in **Developer Mode** or has **Root** (via [webosbrew.org](https://webosbrew.org)).
 
 ### Method 1: webOS Dev Manager (Recommended GUI)
-1. Download `com.twitchng.tv_1.1.1_all.ipk` from the [Releases](https://github.com/emoorpheus/TwitchNG/releases) page.
+1. Download `com.twitchng.tv_2.0.0_all.ipk` from the [Releases](https://github.com/emoorpheus/TwitchNG/releases) page.
 2. Launch [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) on your computer.
 3. Click **Install...**, select the `.ipk` file, and wait for confirmation.
 
 ### Method 2: webOS CLI (ares-cli)
 ```bash
-ares-install -d tv com.twitchng.tv_1.1.1_all.ipk
+ares-install -d tv com.twitchng.tv_2.0.0_all.ipk
 ares-launch -d tv com.twitchng.tv
 ```
 
 ### Method 3: Rooted TV over SSH
 ```bash
-scp com.twitchng.tv_1.1.1_all.ipk root@$TV_HOST:/tmp/com.twitchng.tv.ipk
+scp com.twitchng.tv_2.0.0_all.ipk root@$TV_HOST:/tmp/com.twitchng.tv.ipk
 ssh root@$TV_HOST 'luna-send -n 1 luna://com.webos.appInstallService/dev/install "{\"id\":\"com.twitchng.tv\",\"ipkUrl\":\"/tmp/com.twitchng.tv.ipk\",\"subscribe\":false}"'
 ```
 
@@ -169,7 +170,9 @@ ssh root@$TV_HOST 'luna-send -n 1 luna://com.webos.appInstallService/dev/install
 | **Down (in Player)** | Dismiss player OSD / Quick access to player options |
 | **Left / Right (in Player)** | Seek backwards / forwards in VODs (with instant speed resume) |
 | **Play / Pause** | Toggle video playback |
-| **Hold OK** | Refresh active streams row or category grid |
+| **CH+ / CH−** | Zap to next / previous live stream with debounced OLED Zap HUD |
+| **Red / Green / Yellow / Blue** | In Player: toggle Chat / open Speed drawer / open Quality drawer / toggle compact Stats overlay |
+| **Hold OK** | Refresh active streams row or category grid / open card context drawer |
 | **Hold Left** | Open thumbnail and grid viewing options |
 
 ---
@@ -202,7 +205,7 @@ npm run build
 ```
 
 The resulting package will be created at:
-- `dist/com.twitchng.tv_1.1.1_all.ipk`
+- `dist/com.twitchng.tv_2.0.0_all.ipk`
 
 ---
 
@@ -219,6 +222,6 @@ The resulting package will be created at:
 
 - Licensed under **GPL-3.0-only**. See [LICENSE](LICENSE).
 - Fork and evolution of [SmartTwitchTV](https://github.com/fgl27/SmartTwitchTV) by fgl27, with enhancements by TBSniller.
-- Engineering, modern Next-Gen UI overhaul, STTV Speed 1.3.9 engine, and webOS 24/25 adaptations developed in human-AI pairing by **emoorpheus** with **Anthropic Claude 3.7 / Opus 5.5**, **Google Gemini 3.8 Flash**, and **Luna 6**.
+- Engineering, modern Next-Gen UI overhaul, STTV Speed 1.4.0 engine, and webOS 24/25 adaptations developed in human-AI pairing by **emoorpheus** with **Anthropic Claude 3.7 / Opus 5.5**, **Google Gemini 3.8 Flash**, and **Luna 6**.
 - *Disclaimer:* Twitch is a trademark of Twitch Interactive, Inc. This project is an independent community open-source initiative and is not affiliated with, endorsed by, or authorized by Twitch Interactive, Inc. or LG Electronics.
 - *Personal-use vs. redistribution:* The default build (`Twitch NG`, app ID `com.twitchng.tv`, icon `L3`) uses Twitch-inspired naming/styling and is intended for personal/home TV use. For public redistribution, build with neutral artwork and custom identifiers: `--icon B` or `--icon C`, plus custom `--title` and `--id`.

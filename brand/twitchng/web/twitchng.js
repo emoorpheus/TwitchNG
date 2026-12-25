@@ -1,6 +1,6 @@
 /*
- * twitchng.js 1.1.1 - Twitch NG app layer, ES5. NG = Next-Gen.
- * Version line: 1.1.1 stable release.
+ * twitchng.js 2.0.0 - Twitch NG app layer, ES5. NG = Next-Gen.
+ * Version line: 2.0.0 major release.
  * pre-release 02: About shows the webOS version + firmware from the system (luna systemproperty getSystemInfo; on webOS 25
  *   PalmSystem.deviceInfo.platformVersion is the firmware number, TV report: "webOS 33.30.97"); honest clip wording
  *   (clips are MP4: speed only where the TV itself applies it); What's new for pre-release 02.
@@ -27,7 +27,7 @@
  */
 (function (w) {
     'use strict';
-    var VERSION = '1.1.1', PRE = false, PRE_N = '', YEAR = '2026', doc = w.document, root = doc && doc.documentElement;
+    var VERSION = '2.0.0', PRE = false, PRE_N = '', YEAR = '2026', doc = w.document, root = doc && doc.documentElement;
     if (!root || w.TwitchNG) return;
     function lsGet(k) { try { return w.localStorage.getItem(k); } catch (e) { return null; } }
     function lsSet(k, v) { try { if (v === null) w.localStorage.removeItem(k); else w.localStorage.setItem(k, v); } catch (e) {} }
@@ -103,8 +103,8 @@
             version: 'Версия',
             engine: 'движок скорости',
             fw: 'прошивка',
-            desc: 'Трансляции, записи, клипы и чат на телевизорах LG. Скорость записей 0.25–2× с сохранением высоты звука ' +
-                '(клипов — там, где её меняет сам телевизор), OLED-тема с чистым чёрным.',
+            desc: 'Трансляции, записи, клипы и чат на телевизорах LG. Скорость записей и клипов 0.25–2× с сохранением высоты звука ' +
+                '(в том числе на webOS 25), OLED-тема с чистым чёрным.',
             legal: function (src) {
                 return esc(NAME) + ' — свободная программа: GNU GPL v3.0, <b>без каких-либо гарантий</b>; её можно распространять и изменять ' +
                     'на условиях этой лицензии — gnu.org/licenses/gpl-3.0.html. Изменённая версия (' + YEAR + ') кода SmartTwitchTV ' +
@@ -116,21 +116,14 @@
             newsTitle: 'Что нового',
             aboutLabel: 'О приложении',
             news: [
-                'Тосты движка скорости теперь следуют выбранному языку интерфейса приложения (app_lang_string), а не только языку ТВ.',
-                'Ускорен слой Next-Gen UI: MutationObserver больше не запускает повторный проход по карточкам после собственных правок.',
-                'Усилена безопасность: в установщике deploy/install.sh убран eval и добавлена строгая проверка путей; тесты сервиса проверяют также резервный парсер url.parse().',
-                'Детерминированная сборка (закреплён коммит исходного проекта), корректные метаданные лицензии GPL-3.0-only, единый источник версии 1.1.1 и расширенный CI.',
-                'Оптимизация OSD плеера и диалогов: убрана тяжёлая анимация box-shadow на кнопках управления — переключение фокуса во время воспроизведения VOD стало плавнее.',
-                'Автоматический возврат качества после понижения (движок 1.3.9): при восстановлении скорости сети качество плавно повышается обратно с уведомлением.',
-                'Плавный возврат на 1× без стоп-кадра: устранён фриз при выходе из ускорения VOD.',
-                'Обновлённый парсер URL (WHATWG URL) в встроенном медиа-сервисе с сохранением строгой проверки доменов Twitch.',
-                'Редизайн плеера: векторные значки управления Lucide (острые углы), прогресс-бар с фиолетовым градиентом, круглая кнопка Play/Pause, стеклянные кнопки OSD и обновлённые диалоги качества потока и окончания стрима.',
-                'Новый интерфейс Next-Gen: шрифт Onest, чёткие значки, крупные карточки «В эфире» со зрителями на превью, ' +
-                    'новые карточки записей, клипов, категорий и каналов, боковое меню и шапка; чистый чёрный фон для OLED.',
-                'Русский текст: подсказки и названия без сокращений и опечаток, даты «5 мая», «Контент для взрослых».',
-                'Заставка при запуске — «Twitch Next-Gen», приветствие при первом запуске в том же стиле.',
-                'Пакет приложения около 1 МБ вместо 6 МБ; устранены утечки памяти при смене скорости.',
-                'Скорость записей 0.25–2× с сохранением высоты звука — в том числе на webOS 25; без внешнего хостинга и аналитики.'
+                'Twitch NG 2.0.0: полностью собственный ТВ-интерфейс (NgShell, NgPlayer, NgInput) на единой дизайн-системе OLED True-Black.',
+                'Скорость клипов 0.25–2× с сохранением высоты звука (движок 1.4.0): ремукс MP4 → video-only fMP4 поверх v2b MSE и WSOLA для аудио, с безопасным откатом к 1× при ошибке.',
+                'Переключение эфиров кнопками CH+ / CH− с карточкой Zap HUD и защитой от лишних перезапусков (дебаунс 400 мс).',
+                'Цветные кнопки пульта LG в плеере: Красная — чат, Зелёная — скорость (VOD/клипы), Жёлтая — качество, Синяя — статистика потока.',
+                'Удобство просмотра: память скорости VOD/клипов, настраиваемый шаг перемотки (Авто / 10 / 15 / 30 / 60 с) и приглушённый мини-индикатор скорости в углу экрана.',
+                'Полная поддержка Magic Remote: плавная прокрутка колесом в сетках, меню, настройках и шторках, перемотка кликом по таймлайну с предпросмотром времени.',
+                'Безопасный переключатель OLED-темы: больше не выбрасывает из нового интерфейса; переход к классическому виду требует подтверждения и перезагрузки.',
+                'Ускорена работа OSD плеера: обновление кнопок дока на месте вместо пересборки DOM каждые 500 мс.'
             ],
             preNote: 'Предварительная версия: 1.0.0 станет релизом, когда все найденные проблемы будут исправлены.'
         },
@@ -142,8 +135,8 @@
             version: 'Version',
             engine: 'speed engine',
             fw: 'firmware',
-            desc: 'Live streams, videos, clips and chat on LG TVs. Pitch-preserving 0.25–2× speed for videos ' +
-                '(for clips where the TV itself applies it), OLED theme with true black.',
+            desc: 'Live streams, videos, clips and chat on LG TVs. Pitch-preserving 0.25–2× speed for videos and clips ' +
+                '(including webOS 25), OLED theme with true black.',
             legal: function (src) {
                 return esc(NAME) + ' is free software under the GNU GPL v3.0 and comes with <b>absolutely no warranty</b>; you may redistribute ' +
                     'and modify it under that license — gnu.org/licenses/gpl-3.0.html. Modified version (' + YEAR + ') of SmartTwitchTV ' +
@@ -155,20 +148,14 @@
             newsTitle: 'What\'s new',
             aboutLabel: '',
             news: [
-                'Dynamic toast language: speed engine notifications now follow the in-app language setting (app_lang_string) instead of only the TV locale.',
-                'Faster Next-Gen UI observer pass: MutationObserver no longer triggers a redundant second pass on its own DOM edits.',
-                'Security hardening: removed eval from deploy/install.sh with strict path validation and escaping; service tests now cover both WHATWG URL and legacy url.parse().',
-                'Deterministic builds (pinned upstream commit), aligned GPL-3.0-only license metadata, single source of truth for version 1.1.1, and expanded CI checks.',
-                'Player OSD & dialogs optimization: removed heavy box-shadow transitions on control buttons for smoother focus navigation during VOD playback.',
-                'Automatic quality step-up (engine 1.3.9): automatically restores stream quality once network bandwidth recovers, with an on-screen toast.',
-                'Smooth return to 1× without freeze frames when leaving VOD speed-up.',
-                'Upgraded built-in media service URL parsing to WHATWG URL while keeping strict Twitch CDN allowlists.',
-                'Player redesign: sharp Lucide vector control icons, purple OLED gradient progress bar, circular Play/Pause button, glass OSD buttons and updated quality / end-of-stream dialogs.',
-                'Next-Gen interface: the Onest font, crisp icons, large live cards with viewers on the picture, ' +
-                    'new video, clip, category and channel cards, side menu and header; pure black background for OLED.',
-                'Launch screen: "Twitch Next-Gen", with a first-run welcome in the same style.',
-                'Compact ~1 MB package; memory leaks fixed for VOD speed changes.',
-                'Pitch-preserving 0.25–2× speed for videos (also on webOS 25); self-contained with no external hosting or third-party analytics.'
+                'Twitch NG 2.0.0: complete self-owned 10-foot UI (NgShell, NgPlayer, NgInput) on a unified True-Black OLED design system.',
+                'Pitch-preserving Clip speed 0.25–2× (engine 1.4.0): MP4 → video-only fMP4 remux over v2b MSE with direct AAC WSOLA audio, safely falling back to 1× if unsupported.',
+                'Live channel zapping with CH+ / CH−, OLED-safe Zap HUD card, and 400 ms settle debounce.',
+                'LG remote color hotkeys in the player: Red — chat, Green — speed (VOD/clips), Yellow — quality, Blue — playback stats.',
+                'Playback QoL: remember VOD/clip speed, configurable D-pad seek step (Auto / 10s / 15s / 30s / 60s), and a burn-in-safe mini speed badge.',
+                'Magic Remote polish: throttled wheel scrolling across grids, drawer, settings and player drawers, plus timeline click-to-seek with hover preview.',
+                'Safe OLED surface toggle: switching tint never unmounts the UI; switching to the legacy layout requires confirmation and reload.',
+                'Smoother Player OSD: dock buttons update in place instead of rebuilding DOM every 500 ms.'
             ],
             preNote: 'Pre-release: 1.0.0 becomes a release once every reported issue is fixed.'
         }
