@@ -1,6 +1,6 @@
 # Next-Gen UI (redesign)
 
-Status: **included in Twitch NG 2.0.1 release**, on by default on top of the OLED preset (`html.ng-ui`; no NG UI without the
+Status: **included in Twitch NG 2.0.2 release**, on by default on top of the OLED preset (`html.ng-ui`; no NG UI without the
 preset). Self-owned `#ng_app` shell (`ng-shell.js`, `ng-browse.js`, `ng-settings.js`, `ng-app.css`), shared webOS input router (`ng-input.js`), and cinema player (`ng-player.js`, `ng-player.css`). Off: explicit confirmation in Settings ("Switch to Classic Layout") or `localStorage.TWITCHNG_UI = '0'` + restart. Plan and owner decisions: `ROADMAP.md` items 1-2.
 
 Owner decisions (2026-11-05): font **Onest** (as "NG Sans"), icons **variant B: sharp corners** (Lucide, miter joins, stroke 2.5),

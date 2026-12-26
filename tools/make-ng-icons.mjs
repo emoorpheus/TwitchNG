@@ -94,6 +94,9 @@ css += 'html.ng-ui #dialog_vod_1 .icon-play::before { -webkit-mask: url("' + uri
 css += 'html.ng-ui .ng-osd-btn::before, html.ng-ui .ng-osd-drawer-row-ico::before, html.ng-ui .ng-osd-badge-ico::before,\n' +
     'html.ng-ui .ng-app-ico::before, html.ng-ui .ng-nav-ico::before, html.ng-ui .ng-pill-ico::before,\n' +
     'html.ng-ui .ng-btn-ico::before, html.ng-ui .ng-set-cat-ico::before, html.ng-ui .ng-drawer-row-ico::before,\n' +
+    'html.ng-ui .ng-verified-dot::before, html.ng-ui .ng-osd-verified::before, html.ng-ui .ng-empty-ico::before,\n' +
+    'html.ng-ui .ng-osd-drawer-row-right .ng-ico-check::before, html.ng-ui .ng-drawer-row .ng-ico-check::before,\n' +
+    'html.ng-ui .ng-modal-card [class*="ng-ico-"]::before,\n' +
     'html.ng-ui .pause_button::before, html.ng-ui .controls_button i::before, html.ng-ui .stream_cell_period i::before,\n' +
     'html.ng-ui .side_panel_movel_new_text i::before, html.ng-ui .dialog_vod_text i::before, html.ng-ui .dialog_end_stream_text i::before,\n' +
     'html.ng-ui .button_chat i::before { vertical-align: 0 !important; }\n';

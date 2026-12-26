@@ -319,5 +319,95 @@ for (const m of ['live', 'vod', 'clip']) {
   win.NgPlayer.close();
 }
 
+// 17. Live-updating VOD (Rewind VOD) entry points & hotkeys (2.0.2)
+{
+  let rewindCalls = 0;
+  let curRwMode = 'live';
+  const prevGetMode = win.TwitchNGCore.getMode;
+  const prevGetTime = win.TwitchNGCore.getTime;
+  win.TwitchNGCore.getMode = () => curRwMode;
+  win.TwitchNGCore.hasLiveRewind = () => true;
+  win.TwitchNGCore.openLiveRewind = (cb) => { rewindCalls++; if (cb) cb(true, 'vod123'); return true; };
+  win.TwitchNGCore.canOpenLive = () => true;
+  win.TwitchNGCore.canOpenClipVod = () => true;
+  win.TwitchNGCore.getTime = () => ({ cur: 120, dur: 7200, buf: 150, jumpTo: 0, jumpDelta: 0, isJumping: false, isLiveVod: true });
+  win.NgPlayer.setMockState(null);
+  win.NgPlayer.open();
+  const dockIds = [];
+  function walk(el, fn) {
+    if (!el) return;
+    fn(el);
+    for (const ch of (el.children || [])) walk(ch, fn);
+  }
+  walk(byId.scene2, (el) => { if (el.attrs && el.attrs['data-ng-id']) dockIds.push(el.attrs['data-ng-id']); });
+  ok(dockIds.includes('rewind'), 'Live player dock includes VOD rewind button', dockIds);
+  // GREEN (404) triggers live rewind in Live mode
+  pressWebOSKey(404);
+  ok(rewindCalls === 1, 'GREEN (404) in Live mode calls openLiveRewind()', { rewindCalls });
+  // REWIND (412) triggers live rewind in Live mode
+  pressWebOSKey(412);
+  ok(rewindCalls === 2, 'REWIND (412) in Live mode calls openLiveRewind()', { rewindCalls });
+  // Live More drawer has Watch live VOD row
+  win.NgPlayer.openDrawer('more');
+  const liveDrawerTexts = [];
+  walk(byId.scene2, (el) => { if (el.className && el.className.includes('ng-osd-drawer-row-label')) liveDrawerTexts.push(el.textContent); });
+  ok(liveDrawerTexts.some((t) => /live VOD|VOD эфира/i.test(t)), 'Live More drawer includes Watch live VOD option', liveDrawerTexts);
+  win.NgPlayer.closeDrawer();
+  // Live-updating VOD pill displays LIVE VOD
+  curRwMode = 'vod';
+  win.NgPlayer.refresh();
+  const pillTexts = [];
+  walk(byId.scene2, (el) => { if (el.className && el.className.includes('ng-osd-pill')) pillTexts.push(el.textContent); });
+  ok(pillTexts.includes('LIVE VOD'), 'Live-updating VOD displays LIVE VOD pill', pillTexts);
+  // Clip More drawer exposes Switch to Live & Open full VOD
+  curRwMode = 'clip';
+  win.NgPlayer.openDrawer('more');
+  const clipDrawerTexts = [];
+  walk(byId.scene2, (el) => { if (el.className && el.className.includes('ng-osd-drawer-row-label')) clipDrawerTexts.push(el.textContent); });
+  ok(clipDrawerTexts.some((t) => /Switch to Live|Переключиться на эфир/i.test(t)), 'Clip More drawer includes Switch to Live', clipDrawerTexts);
+  ok(clipDrawerTexts.some((t) => /Open full VOD|Открыть полный VOD/i.test(t)), 'Clip More drawer includes Open full VOD', clipDrawerTexts);
+  win.NgPlayer.closeDrawer();
+  win.NgPlayer.close();
+  win.TwitchNGCore.getMode = prevGetMode;
+  win.TwitchNGCore.getTime = prevGetTime;
+}
+
+// 18. Regression: timeline scrubber thumb is a sibling of .ng-osd-track (not distorted by track scaleY)
+{
+  const cssSrc = fs.readFileSync(path.join(web, 'ng-player.css'), 'utf8');
+  win.NgPlayer.open();
+  let thumbEl = null, trackEl = null, trackHitEl = null;
+  function findNodes(el) {
+    if (!el) return;
+    const cls = ' ' + (el.className || '') + ' ';
+    if (cls.includes(' ng-osd-thumb ')) thumbEl = el;
+    if (cls.includes(' ng-osd-track ')) trackEl = el;
+    if (cls.includes(' ng-osd-track-hit ')) trackHitEl = el;
+    for (const ch of (el.children || [])) findNodes(ch);
+  }
+  findNodes(byId.scene2);
+  ok(!!thumbEl && !!trackEl && !!trackHitEl && thumbEl.parentNode === trackHitEl && thumbEl.parentNode !== trackEl,
+    'Scrubber thumb (.ng-osd-thumb) is a direct child of .ng-osd-track-hit, not inside .ng-osd-track');
+  const trackRule = /\.ng-osd-track\s*\{[^}]*\}/.exec(cssSrc);
+  ok(!!trackRule && /overflow:\s*hidden/.test(trackRule[0]), '.ng-osd-track uses overflow: hidden for crisp pill ends');
+  const thumbRules = cssSrc.match(/\.ng-osd-thumb[^{]*\{[^}]*\}/g) || [];
+  ok(thumbRules.length >= 2 && thumbRules.every((r) => !/scaleY\s*\(/.test(r)),
+    '.ng-osd-thumb never applies non-uniform scaleY transform');
+  win.NgPlayer.close();
+}
+
+// 19. Full-audit polish regressions (2.0.2): immediate seek pill, drawer scroll-back >= 0, hide_player_clock, osd/drawer root classes, no dead prev/next on live
+{
+  const pJs = fs.readFileSync(path.join(web, 'ng-player.js'), 'utf8');
+  const pCss = fs.readFileSync(path.join(web, 'ng-player.css'), 'utf8');
+  ok(!/var\(--ng-ink\b/.test(pCss) && !/var\(--ng-accent-hi\b/.test(pCss), 'ng-player.css has zero undefined --ng-ink / --ng-accent-hi vars');
+  ok(/ng-player-osd-open/.test(pCss) && /ng-player-drawer-open/.test(pCss), 'ng-player.css dims chat when OSD or drawer is open');
+  ok(/drawerIndex\s*>=\s*0/.test(pJs), 'ng-player.js scrolls drawer back to index 0');
+  ok(/syncSeekPill/.test(pJs), 'ng-player.js syncs seek pill immediately inside updateFocus');
+  ok(/hide_player_clock/.test(pJs), 'ng-player.js honors hide_player_clock setting');
+  ok(/snap\.mode !== 'live' \|\| snap\.hasPrev \|\| snap\.hasNext/.test(pJs), 'ng-player.js hides dead prev/next buttons on live streams without playlist');
+  ok(/top:\s*4\.5vh/.test(pCss) && /#ng_zap_hud/.test(pCss), 'ng-player.css positions Zap HUD in top-left safe area away from bottom OSD');
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL NG-PLAYER UNIT CHECKS PASSED');
 process.exit(fails ? 1 : 0);

@@ -442,5 +442,55 @@ ok(win.NgShell.state().itemsCount === 1, 'Global Videos loads VOD items');
 win.NgShell.go('clips');
 ok(win.NgShell.state().itemsCount === 1, 'Global Clips loads Clip items');
 
+// Rewind VOD context action & Channel Hub button (2.0.2)
+{
+  let rwCalled = 0;
+  const acts = win.NgBrowse.buildContextActions(
+    { kind: 'live', login: 'streamer', channelId: '1', raw: ['t', 'Streamer'] },
+    { play: () => {}, playRewindVod: () => { rwCalled++; }, openChannel: () => {} }
+  );
+  const rwAct = acts.find((a) => /VOD/i.test(a.label));
+  ok(!!rwAct, 'Live card context actions include Watch as VOD', acts.map((a) => a.label));
+  if (rwAct && rwAct.action) rwAct.action();
+  ok(rwCalled === 1, 'Watch as VOD context action invokes playRewindVod');
+
+  let openLiveVodRaw = null;
+  win.TwitchNGCore.openLiveVodForStream = (raw, cb) => { openLiveVodRaw = raw; if (cb) cb(true, 'v999'); return true; };
+  win.TwitchNGCore.getChannelInfo = () => ({
+    id: '111', login: 'chanA', displayName: 'ChanA', logo: '', partner: true, isFollowing: false,
+    live: { id: 's1', game_name: 'Chatting', title: 'Hi', viewer_count: 100, raw: ['thumb', 'ChanA', 'Hi', 'Chatting', '100', '', 'chanA', 's1', '', '', '', '', '', 100, '111', 'en'] }
+  });
+  win.NgShell.go('channel', { channel: { channelId: '111', login: 'chanA', displayName: 'ChanA' } });
+  const btnTexts = [];
+  function walkS(el) {
+    if (!el) return;
+    if (el.tagName === 'BUTTON') {
+      const txt = (el.children || []).map((c) => c.textContent || '').join('');
+      btnTexts.push(txt + (el.textContent || ''));
+    }
+    for (const ch of (el.children || [])) walkS(ch);
+  }
+  walkS(scene1);
+  ok(btnTexts.some((t) => /Rewind VOD|VOD эфира/i.test(t)), 'Channel Hub renders Rewind VOD button for live channel', btnTexts);
+}
+
+// 12. Full-audit polish regressions (2.0.2): real brand mark, settings cleanup, localized notif positions, recent focus, user gridCols, scroll-back >= 0
+{
+  const appCss = fs.readFileSync(path.join(web, 'ng-app.css'), 'utf8');
+  const setJs = fs.readFileSync(path.join(web, 'ng-settings.js'), 'utf8');
+  const twJs = fs.readFileSync(path.join(web, 'twitchng.js'), 'utf8');
+  ok(/markHtml\s*:\s*function/.test(twJs), 'twitchng.js exposes markHtml() for real nav brand emblem');
+  ok(!/key:\s*'speed_adjust'/.test(setJs), 'ng-settings.js removed misleading ExoPlayer speed_adjust toggle');
+  ok(/notifPosLabels/.test(setJs), 'ng-settings.js localizes live_notification_position values 0..5');
+  ok(/ng-no-anim/.test(shellSrc) && /ng-no-anim/.test(appCss), 'hide_main_clock / app_animations (ng-no-anim) wired in ng-shell.js and ng-app.css');
+  ok(/setRowIndex\s*>=\s*0/.test(shellSrc) && /drawerIndex\s*>=\s*0/.test(shellSrc), 'ng-shell.js scrolls settings and drawer back to index 0');
+  ok(/activeFocusNodes\.recent/.test(shellSrc) && /focusZone === 'recent'/.test(shellSrc), 'ng-shell.js makes recent search chips reachable via D-pad');
+  ok(/\.ng-modal-card\s+\.ng-logo\b/.test(appCss) && !/\.ng-about-logo/.test(appCss), 'ng-app.css fixes .ng-modal-card .ng-logo selector');
+  ok(/aspect-ratio:\s*3\s*\/\s*4/.test(appCss), 'ng-app.css uses true 3:4 aspect ratio on category box-art');
+  ok(/ng-set-row\.ng-focused[\s\S]{0,200}inset\s+0\.38vh/.test(appCss), 'ng-app.css uses inset box-shadow on focused settings row (no horizontal jitter)');
+  const userSrc = shellSrc.slice(shellSrc.indexOf('function renderUserView()'), shellSrc.indexOf('function render()'));
+  ok(/gridCols\s*=\s*1\s*;/.test(userSrc), 'renderUserView explicitly sets gridCols = 1');
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL NG-SHELL UNIT CHECKS PASSED');
 process.exit(fails ? 1 : 0);

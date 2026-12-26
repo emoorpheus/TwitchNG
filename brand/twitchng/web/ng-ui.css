@@ -310,7 +310,7 @@ html.ng-ui .playclock { font-family: var(--ng-font) !important; font-weight: 600
 
 /* timeline / progress bar */
 html.ng-ui .progress_pause_holder { bottom: 13.5vh !important; padding: 0 3vw !important; box-sizing: border-box !important; z-index: 10 !important; }
-html.ng-ui .progress_bar_div, html.ng-ui .progress_bar_div.opacity_zero { background: transparent !important; border: 0 !important; height: auto !important; transform: none !important; opacity: 1 !important; }
+html.ng-ui .progress_bar_div { background: transparent !important; border: 0 !important; height: auto !important; transform: none !important; }
 html.ng-ui #progress_bar_inner_container { height: .65vh !important; border: 0 !important; border-radius: .35vh !important;
     background: rgba(255, 255, 255, .15) !important; position: relative !important; overflow: visible !important;
     clip-path: inset(-2vh -2vh -2vh 0 round .35vh 0 0 .35vh) !important; }

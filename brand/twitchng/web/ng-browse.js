@@ -410,6 +410,9 @@
         if (kind === 'live' || kind === 'vod' || kind === 'clip' || kind.indexOf('history-') === 0) {
             rows.push({ ico: 'ng-ico-play', label: tr('Watch now', 'Смотреть'), action: handlers.play });
         }
+        if (kind === 'live' && handlers && handlers.playRewindVod) {
+            rows.push({ ico: 'ng-ico-rewind', label: tr('Watch as VOD (rewind & speed)', 'Смотреть как VOD (перемотка)'), action: handlers.playRewindVod });
+        }
         if (item.login || item.channelId) {
             rows.push({ ico: 'ng-ico-user', label: tr('Open channel', 'Открыть канал'), action: handlers.openChannel });
         }

@@ -208,7 +208,7 @@ const S = loadAddon({
 });
 const I = S._internals;
 
-ok(S.version === '1.4.0', 'engine version bumped to 1.4.0', S.version);
+ok(/^1\.(?:4\.[0-9]+|[5-9]\.)/.test(S.version), 'engine version >= 1.4.0', S.version);
 ok(typeof I.parseProgressiveMp4 === 'function', 'parseProgressiveMp4 exported');
 ok(typeof I.buildVideoInitSegment === 'function', 'buildVideoInitSegment exported');
 ok(typeof I.buildVideoFragment === 'function', 'buildVideoFragment exported');

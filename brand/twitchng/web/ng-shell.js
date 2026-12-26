@@ -36,6 +36,23 @@
     function tr(en, ru) { return B ? B.tr(en, ru) : en; }
     function isRu() { return B ? B.isRu() : false; }
 
+    var toastEl = null;
+    var toastTimer = null;
+    function showToast(msg) {
+        if (!doc.body) return;
+        if (!toastEl || !toastEl.parentNode) {
+            toastEl = make('div', '');
+            toastEl.id = 'ng_shell_toast';
+            doc.body.appendChild(toastEl);
+        }
+        toastEl.textContent = String(msg || '');
+        setClass(toastEl, 'ng-show', true);
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+            if (toastEl) setClass(toastEl, 'ng-show', false);
+        }, 2400);
+    }
+
     var appEl = null;
     var ui = {};
     var route = 'home';          // 'home'|'followed'|'channels'|'channel'|'games'|'category'|'videos'|'clips'|'history'|'search'|'settings'|'user'
@@ -56,6 +73,7 @@
     var navIndex = 2;
     var headerIndex = 0;
     var hubIndex = 0;
+    var recentIndex = 0;
     var tabIndex = 0;
     var gridIndex = 0;
     var gridCols = 3;
@@ -67,7 +85,7 @@
     var modalKind = '';          // ''|'exit'|'about'|'news'|'controls'
     var modalIndex = 0;
     var modalBtns = [];
-    var activeFocusNodes = { nav: [], header: [], hub: [], tabs: [], grid: [], setCats: [], setRows: [], drawer: [], modal: [] };
+    var activeFocusNodes = { nav: [], header: [], recent: [], hub: [], tabs: [], grid: [], setCats: [], setRows: [], drawer: [], modal: [] };
     var currentItems = [];
     var navEntries = [];
     var mockData = null;
@@ -103,10 +121,22 @@
     }
 
     var isClassic = hasClass(root, 'ng-classic');
+    function applyPrefs() {
+        var c = core();
+        var hideClk = false;
+        if (c && c.getSetting) {
+            var hc = c.getSetting('hide_main_clock');
+            if (hc && hc.index === 1) hideClk = true;
+            var an = c.getSetting('app_animations');
+            if (an && typeof an.index === 'number') setClass(root, 'ng-no-anim', an.index === 0);
+        }
+        if (ui.clock) ui.clock.style.display = hideClk ? 'none' : '';
+    }
     function syncActiveClass() {
         var on = isUiActive();
         setClass(root, 'ng-shell-ready', on);
         if (appEl) appEl.style.display = on ? '' : 'none';
+        if (on) applyPrefs();
     }
 
     function cancelOkTimer() {
@@ -120,7 +150,8 @@
         if (route === 'settings') {
             focusZone = (target === 'set-rows' && activeFocusNodes.setRows.length) ? 'set-rows' : 'set-cats';
         } else if (route === 'search') {
-            if (target === 'tabs' && activeFocusNodes.tabs.length) focusZone = 'tabs';
+            if (target === 'recent' && activeFocusNodes.recent.length) focusZone = 'recent';
+            else if (target === 'tabs' && activeFocusNodes.tabs.length) focusZone = 'tabs';
             else if (target === 'grid' && activeFocusNodes.grid.length) focusZone = 'grid';
             else focusZone = 'header';
         } else if (activeFocusNodes.grid.length && target === 'grid') {
@@ -158,10 +189,13 @@
 
         // Left navigation rail + scrim
         ui.navScrim = make('div', 'ng-nav-scrim');
-        ui.navScrim.onclick = function () { setNavOpen(false); focusZone = 'grid'; applyFocus(); };
+        ui.navScrim.onclick = function () { setNavOpen(false); restoreContentFocus(); };
         ui.nav = make('div', 'ng-nav');
         var brand = make('div', 'ng-nav-brand');
-        brand.appendChild(make('div', 'ng-nav-logo-mark', 'TV'));
+        var markEl = make('div', 'ng-nav-logo-mark');
+        if (w.TwitchNG && w.TwitchNG.markHtml) markEl.innerHTML = w.TwitchNG.markHtml();
+        else markEl.textContent = 'TV';
+        brand.appendChild(markEl);
         var bTxt = make('div', 'ng-nav-brand-txt', 'Twitch ');
         bTxt.appendChild(make('span', '', 'NG'));
         brand.appendChild(bTxt);
@@ -223,6 +257,9 @@
 
         // Unified true-black #000 system modal (Exit, About, What's New, Controls)
         ui.modalWrap = make('div', 'ng-modal-wrap');
+        ui.modalWrap.onclick = function (ev) {
+            if (ev && ev.target === ui.modalWrap && modalKind) closeModal();
+        };
         ui.modalCard = make('div', 'ng-modal-card');
         ui.modalWrap.appendChild(ui.modalCard);
 
@@ -316,6 +353,8 @@
 
     function updateClock() {
         if (!ui.clock) return;
+        applyPrefs();
+        if (ui.clock.style.display === 'none') return;
         var now = new Date();
         var hh = now.getHours() < 10 ? '0' + now.getHours() : String(now.getHours());
         var mm = now.getMinutes() < 10 ? '0' + now.getMinutes() : String(now.getMinutes());
@@ -347,6 +386,11 @@
                 item.appendChild(make('span', 'ng-nav-ico ' + opts.ico));
             }
             item.appendChild(make('span', 'ng-nav-label', opts.label));
+            item.onmouseenter = function () {
+                if (modalKind || drawerOpen || !navOpen) return;
+                var idx = navEntries.indexOf(opts);
+                if (idx >= 0) { navIndex = idx; focusZone = 'nav'; applyFocus(); }
+            };
             item.onclick = function () {
                 navIndex = navEntries.indexOf(opts);
                 if (navIndex < 0) navIndex = 0;
@@ -562,8 +606,10 @@
     }
 
     function openDrawer(title, sub, items) {
+        if (!items || !items.length) return;
+        if (focusZone !== 'drawer' && focusZone !== 'modal' && focusZone !== 'nav') lastContentZone = focusZone;
         drawerTitle(title, sub);
-        drawerItems = items || [];
+        drawerItems = items;
         drawerIndex = 0;
         activeFocusNodes.drawer = [];
         ui.drawerList.innerHTML = '';
@@ -580,6 +626,12 @@
             if (it.active) right.appendChild(make('span', 'ng-ico-check'));
             row.appendChild(right);
             (function (idx) {
+                row.onmouseenter = function () {
+                    if (!drawerOpen || modalKind) return;
+                    drawerIndex = idx;
+                    focusZone = 'drawer';
+                    applyFocus();
+                };
                 row.onclick = function () {
                     drawerIndex = idx;
                     var item = drawerItems[idx];
@@ -605,8 +657,7 @@
         drawerOpen = false;
         setClass(ui.drawerBackdrop, 'ng-open', false);
         setClass(ui.drawer, 'ng-open', false);
-        focusZone = route === 'settings' ? 'set-rows' : 'grid';
-        applyFocus();
+        restoreContentFocus();
     }
 
     function openCardContext(item) {
@@ -614,6 +665,15 @@
         var c = core();
         var acts = B.buildContextActions(item, {
             play: function () { closeDrawer(); playOrOpenItem(item); },
+            playRewindVod: (item.kind === 'live' && item.raw) ? function () {
+                closeDrawer();
+                if (c && c.openLiveVodForStream) {
+                    showToast(tr('Opening live VOD...', 'Открываем VOD эфира...'));
+                    c.openLiveVodForStream(item.raw, function (ok, res) {
+                        if (!ok) showToast(res === 'no_vod' ? tr('This stream has no active VOD archive', 'У этого эфира нет записи (архив отключён)') : tr('Could not open live VOD', 'Не удалось открыть VOD эфира'));
+                    });
+                }
+            } : null,
             openChannel: function () {
                 closeDrawer();
                 pushHistory();
@@ -646,7 +706,7 @@
         modalBtns = [];
         activeFocusNodes.modal = [];
         ui.modalCard.innerHTML = '';
-        setClass(ui.modalCard, 'ng-modal-left', kind === 'about' || kind === 'news' || kind === 'controls');
+        setClass(ui.modalCard, 'ng-modal-left', kind === 'news' || kind === 'controls');
 
         if (kind === 'confirm' && opts) {
             ui.modalCard.appendChild(make('div', 'ng-modal-title', opts.title || ''));
@@ -689,7 +749,7 @@
             ui.modalCard.appendChild(btns);
         } else if (kind === 'about') {
             var ah = make('div', '');
-            var ver = (w.TwitchNG && w.TwitchNG.version) || '2.0.1';
+            var ver = (w.TwitchNG && w.TwitchNG.version) || '2.0.2';
             if (w.TwitchNG && w.TwitchNG.aboutHtml) ah.innerHTML = w.TwitchNG.aboutHtml();
             else ah.textContent = 'Twitch NG ' + ver;
             var rtEl = ah.querySelector ? ah.querySelector('#about_runningtime') : null;
@@ -698,16 +758,22 @@
                 var ms = (core() && core().getRunTimeMs) ? core().getRunTimeMs() : 0;
                 var sec = Math.max(0, Math.floor(ms / 1000));
                 var hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60), ss = sec % 60;
-                var fmt = (hh > 0 ? hh + 'h ' : '') + (mm < 10 ? '0' : '') + mm + 'm ' + (ss < 10 ? '0' : '') + ss + 's';
+                var fmt;
+                if (isRu()) {
+                    fmt = (hh > 0 ? hh + ' ч ' : '') + (mm > 0 || hh > 0 ? mm + ' мин ' : '') + ss + ' сек';
+                } else {
+                    fmt = (hh > 0 ? hh + 'h ' : '') + (mm > 0 || hh > 0 ? mm + 'm ' : '') + ss + 's';
+                }
                 rtEl.textContent = tr('Running time: ', 'Время работы: ') + fmt;
             }
             ui.modalCard.appendChild(ah);
         } else if (kind === 'news') {
             var nh = make('div', '');
-            var verN = (w.TwitchNG && w.TwitchNG.version) || '2.0.1';
+            var verN = (w.TwitchNG && w.TwitchNG.version) || '2.0.2';
             if (w.TwitchNG && w.TwitchNG.newsHtml) nh.innerHTML = w.TwitchNG.newsHtml();
             else nh.textContent = tr("What's new — Twitch NG " + verN, 'Что нового — Twitch NG ' + verN);
             ui.modalCard.appendChild(nh);
+            ui.modalCard.appendChild(make('div', 'ng-modal-close-hint', tr('Press Back or OK to close', 'Нажмите «Назад» или OK, чтобы закрыть')));
         } else if (kind === 'controls') {
             ui.modalCard.appendChild(make('div', 'ng-modal-title', tr('Remote controls', 'Управление с пульта')));
             var cg = make('div', 'ng-controls-grid');
@@ -719,7 +785,7 @@
                 { key: 'CH+ / CH−', txt: tr('Next / previous live channel', 'Следующий / предыдущий канал в эфире') },
                 { key: tr('▲ (VOD / Clip)', '▲ (VOD / Клип)'), txt: tr('Focus timeline scrubber', 'Перейти на полосу перемотки') },
                 { key: tr('Red', 'Красная'), dot: 'ng-ctrl-dot-red', txt: tr('Toggle chat (Player) / options', 'Показать / скрыть чат в плеере') },
-                { key: tr('Green', 'Зелёная'), dot: 'ng-ctrl-dot-green', txt: tr('Playback speed (VOD / Clip)', 'Скорость воспроизведения (VOD / Клип)') },
+                { key: tr('Green', 'Зелёная'), dot: 'ng-ctrl-dot-green', txt: tr('Live VOD rewind / Speed (VOD & Clip)', 'VOD эфира / Скорость (VOD и клип)') },
                 { key: tr('Yellow', 'Жёлтая'), dot: 'ng-ctrl-dot-yellow', txt: tr('Video quality drawer', 'Меню качества видео') },
                 { key: tr('Blue', 'Синяя'), dot: 'ng-ctrl-dot-blue', txt: tr('Toggle playback stats', 'Статистика потока') }
             ];
@@ -734,6 +800,7 @@
                 cg.appendChild(rr);
             }
             ui.modalCard.appendChild(cg);
+            ui.modalCard.appendChild(make('div', 'ng-modal-close-hint', tr('Press Back or OK to close', 'Нажмите «Назад» или OK, чтобы закрыть')));
         }
 
         setClass(ui.modalWrap, 'ng-open', true);
@@ -744,8 +811,8 @@
     function closeModal() {
         modalKind = '';
         setClass(ui.modalWrap, 'ng-open', false);
-        focusZone = navOpen ? 'nav' : (route === 'settings' ? 'set-cats' : 'grid');
-        applyFocus();
+        if (navOpen) { focusZone = 'nav'; applyFocus(); }
+        else restoreContentFocus();
     }
 
     function renderSettingsView() {
@@ -762,6 +829,10 @@
             catEl.appendChild(make('span', 'ng-set-cat-ico ' + cItem.ico));
             catEl.appendChild(doc.createTextNode(isRu() ? cItem.ru : cItem.en));
             (function (idx) {
+                catEl.onmouseenter = function () {
+                    if (modalKind || drawerOpen || navOpen) return;
+                    setCatIndex = idx; focusZone = 'set-cats'; applyFocus();
+                };
                 catEl.onclick = function () { setCatIndex = idx; setRowIndex = 0; focusZone = 'set-rows'; render(); };
             })(i);
             catCol.appendChild(catEl);
@@ -807,6 +878,10 @@
                 rowEl.appendChild(make('div', 'ng-set-val-pill', st.label));
             }
             (function (item, idx) {
+                rowEl.onmouseenter = function () {
+                    if (modalKind || drawerOpen || navOpen) return;
+                    setRowIndex = idx; focusZone = 'set-rows'; applyFocus();
+                };
                 rowEl.onclick = function () {
                     setRowIndex = idx;
                     focusZone = 'set-rows';
@@ -841,6 +916,7 @@
         var c = core();
         var users = mockData && mockData.users ? mockData.users : (c && c.getUsers ? c.getUsers() : []);
         var wrap = make('div', 'ng-auth-grid');
+        gridCols = 1;
         activeFocusNodes.grid = [];
         currentItems = [];
 
@@ -920,6 +996,7 @@
         ui.updated.textContent = '';
         setClass(ui.body, 'ng-body-grid', false);
         activeFocusNodes.header = [];
+        activeFocusNodes.recent = [];
         activeFocusNodes.hub = [];
         activeFocusNodes.tabs = [];
         activeFocusNodes.grid = [];
@@ -1012,6 +1089,19 @@
                 wl.onclick = function () { if (c && c.playLive && ch.live.raw) c.playLive(ch.live.raw, 'Channel'); };
                 ha.appendChild(wl);
                 activeFocusNodes.hub.push(wl);
+                if (ch.live.raw && c && c.openLiveVodForStream) {
+                    var rv = make('button', 'ng-btn', '');
+                    rv.appendChild(make('span', 'ng-btn-ico ng-ico-rewind'));
+                    rv.appendChild(doc.createTextNode(tr('Rewind VOD', 'VOD эфира')));
+                    rv.onclick = function () {
+                        showToast(tr('Opening live VOD...', 'Открываем VOD эфира...'));
+                        c.openLiveVodForStream(ch.live.raw, function (ok, res) {
+                            if (!ok) showToast(res === 'no_vod' ? tr('This stream has no active VOD archive', 'У этого эфира нет записи (архив отключён)') : tr('Could not open live VOD', 'Не удалось открыть VOD эфира'));
+                        });
+                    };
+                    ha.appendChild(rv);
+                    activeFocusNodes.hub.push(rv);
+                }
             }
             var fl = make('button', 'ng-btn', '');
             fl.appendChild(make('span', 'ng-btn-ico ng-ico-heart'));
@@ -1150,9 +1240,15 @@
                 var rr = make('div', 'ng-recent-row');
                 rr.appendChild(make('span', 'ng-recent-lbl', tr('Recent:', 'Недавние:')));
                 for (var ri = 0; ri < recentSearches.length; ri++) {
-                    (function (q) {
-                        rr.appendChild(makePill(q, { onClick: function () { searchQuery = q; if (c && c.setSearchQuery) c.setSearchQuery(q); if (c && c.loadScreen) c.loadScreen(getScreenKeyForRoute(), true); render(); } }));
-                    })(recentSearches[ri]);
+                    (function (q, rIdx) {
+                        var rc = makePill(q, { onClick: function () { searchQuery = q; if (c && c.setSearchQuery) c.setSearchQuery(q); if (c && c.loadScreen) c.loadScreen(getScreenKeyForRoute(), true); focusZone = 'grid'; render(); } });
+                        rc.onmouseenter = function () {
+                            if (modalKind || drawerOpen || navOpen) return;
+                            recentIndex = rIdx; focusZone = 'recent'; applyFocus();
+                        };
+                        rr.appendChild(rc);
+                        activeFocusNodes.recent.push(rc);
+                    })(recentSearches[ri], ri);
                 }
                 ui.searchSlot.appendChild(rr);
             }
@@ -1220,21 +1316,25 @@
 
         if (!items.length) {
             var isSearchEmpty = route === 'search' && !searchQuery;
+            var isAuthUser = !!(mockData && mockData.users && mockData.users.length) || !!(c && c.isLoggedIn && c.isLoggedIn());
+            var needsAuth = (route === 'channels' || route === 'followed') && !isAuthUser;
             var emptyTitle = isSearchEmpty
                 ? tr('Start typing to search Twitch', 'Введите запрос для поиска')
-                : (route === 'history' ? tr('Your watch history is empty', 'История просмотров пуста') : tr('Nothing here yet', 'Здесь пока пусто'));
+                : (route === 'history' ? tr('Your watch history is empty', 'История просмотров пуста')
+                    : (route === 'followed' && isAuthUser ? tr('No followed channels live', 'Никто из подписок сейчас не в эфире')
+                        : (route === 'channels' && isAuthUser ? tr('No followed channels yet', 'Нет отслеживаемых каналов') : tr('Nothing here yet', 'Здесь пока пусто'))));
             var emptySub = isSearchEmpty
                 ? tr('Press OK on the search bar above to find channels, categories, or streams.', 'Нажмите OK на строке поиска выше, чтобы найти канал, категорию или стрим.')
-                : ((route === 'channels' || route === 'followed')
+                : (needsAuth
                     ? tr('Sign in to see your followed channels and live streams.', 'Войдите в аккаунт, чтобы видеть ваши подписки и каналы.')
                     : tr('Try refreshing or switching filters.', 'Попробуйте обновить список или сменить фильтр.'));
             var emptyBtn = isSearchEmpty
                 ? null
-                : ((route === 'channels' || route === 'followed') ? tr('Sign in', 'Войти') : tr('Refresh', 'Обновить'));
+                : (needsAuth ? tr('Sign in', 'Войти') : tr('Refresh', 'Обновить'));
             var emptyFn = isSearchEmpty
                 ? null
                 : function () {
-                    if (route === 'channels' || route === 'followed') go('user');
+                    if (needsAuth) go('user');
                     else if (c && c.loadScreen) c.loadScreen(getScreenKeyForRoute(), true);
                 };
             ui.body.appendChild(renderEmpty(
@@ -1256,6 +1356,10 @@
             else if (items[k].kind === 'channel') node = B.renderChannelCard(doc, items[k]);
             else node = B.renderStreamCard(doc, items[k], eager);
             (function (idx, item) {
+                node.onmouseenter = function () {
+                    if (modalKind || drawerOpen || navOpen) return;
+                    gridIndex = idx; focusZone = 'grid'; applyFocus();
+                };
                 node.onclick = function () { gridIndex = idx; focusZone = 'grid'; playOrOpenItem(item); };
             })(k, items[k]);
             track.appendChild(node);
@@ -1317,10 +1421,16 @@
             var gap = Math.round(w.innerHeight * (gridCols === 5 ? 0.020 : 0.026));
             cachedRowStep = h + gap;
         }
-        var maxRows = Math.max(0, Math.ceil(activeFocusNodes.grid.length / gridCols) - 1);
-        var y = row <= 0 ? 0 : Math.min(row, maxRows) * cachedRowStep;
+        var viewH = ui.body && ui.body.clientHeight ? ui.body.clientHeight : Math.round(w.innerHeight * 0.72);
+        var contentH = ui.gridTrack.scrollHeight || (Math.ceil(activeFocusNodes.grid.length / gridCols) * cachedRowStep);
+        var maxScroll = Math.max(0, contentH - viewH);
+        var cardTop = row * cachedRowStep;
+        var cardBot = cardTop + cachedRowStep;
+        var curY = cachedGridRow >= 0 ? cachedGridRow * cachedRowStep : 0;
+        var y = row <= 0 ? 0 : Math.min(maxScroll, cardTop);
+        if (row > 0 && cardBot <= viewH && curY === 0) y = 0;
         cachedGridRow = row;
-        ui.gridTrack.style.transform = 'translate3d(0, ' + (-y) + 'px, 0)';
+        ui.gridTrack.style.transform = 'translate3d(0, ' + (-Math.max(0, y)) + 'px, 0)';
         hydrateVisibleImages(row);
     }
 
@@ -1337,6 +1447,9 @@
         } else if (focusZone === 'header' && activeFocusNodes.header[headerIndex]) {
             lastContentZone = 'header';
             nextEl = activeFocusNodes.header[headerIndex];
+        } else if (focusZone === 'recent' && activeFocusNodes.recent[recentIndex]) {
+            lastContentZone = 'recent';
+            nextEl = activeFocusNodes.recent[recentIndex];
         } else if (focusZone === 'hub' && activeFocusNodes.hub[hubIndex]) {
             lastContentZone = 'hub';
             nextEl = activeFocusNodes.hub[hubIndex];
@@ -1353,10 +1466,10 @@
         } else if (focusZone === 'set-rows' && activeFocusNodes.setRows[setRowIndex]) {
             lastContentZone = 'set-rows';
             nextEl = activeFocusNodes.setRows[setRowIndex];
-            if (setRowIndex > 0) deferScrollIntoView(nextEl);
+            if (setRowIndex >= 0) deferScrollIntoView(nextEl);
         } else if (focusZone === 'drawer' && activeFocusNodes.drawer[drawerIndex]) {
             nextEl = activeFocusNodes.drawer[drawerIndex];
-            if (drawerIndex > 0) deferScrollIntoView(nextEl);
+            if (drawerIndex >= 0) deferScrollIntoView(nextEl);
         } else if (focusZone === 'modal' && activeFocusNodes.modal[modalIndex]) {
             nextEl = activeFocusNodes.modal[modalIndex];
         }
@@ -1369,6 +1482,7 @@
 
     function moveUpFromGrid() {
         if (activeFocusNodes.tabs.length) { focusZone = 'tabs'; return; }
+        if (activeFocusNodes.recent.length) { focusZone = 'recent'; return; }
         if (activeFocusNodes.hub.length) { focusZone = 'hub'; return; }
         if (activeFocusNodes.header.length) { focusZone = 'header'; return; }
     }
@@ -1497,13 +1611,29 @@
                 applyFocus();
             } else if (action === 'RIGHT') { headerIndex = Math.min(activeFocusNodes.header.length - 1, headerIndex + 1); applyFocus(); }
             else if (action === 'DOWN') {
-                focusZone = activeFocusNodes.tabs.length ? 'tabs' : (activeFocusNodes.grid.length ? 'grid' : 'header');
+                focusZone = activeFocusNodes.recent.length ? 'recent' : (activeFocusNodes.tabs.length ? 'tabs' : (activeFocusNodes.grid.length ? 'grid' : 'header'));
                 applyFocus();
             } else if (action === 'OK' && !isRepeat && activeFocusNodes.header[headerIndex]) {
                 var hn = activeFocusNodes.header[headerIndex];
                 var innerInp = hn.querySelector ? hn.querySelector('input') : null;
                 if (innerInp) innerInp.focus();
                 else if (hn.onclick) hn.onclick();
+            }
+            return;
+        }
+
+        if (focusZone === 'recent') {
+            if (action === 'LEFT') {
+                if (recentIndex > 0) recentIndex--;
+                else { setNavOpen(true); focusZone = 'nav'; }
+                applyFocus();
+            } else if (action === 'RIGHT') { recentIndex = Math.min(activeFocusNodes.recent.length - 1, recentIndex + 1); applyFocus(); }
+            else if (action === 'UP') { if (activeFocusNodes.header.length) focusZone = 'header'; applyFocus(); }
+            else if (action === 'DOWN') {
+                focusZone = activeFocusNodes.tabs.length ? 'tabs' : (activeFocusNodes.grid.length ? 'grid' : 'recent');
+                applyFocus();
+            } else if (action === 'OK' && !isRepeat && activeFocusNodes.recent[recentIndex] && activeFocusNodes.recent[recentIndex].onclick) {
+                activeFocusNodes.recent[recentIndex].onclick();
             }
             return;
         }
@@ -1526,7 +1656,8 @@
                 applyFocus();
             } else if (action === 'RIGHT') { tabIndex = Math.min(activeFocusNodes.tabs.length - 1, tabIndex + 1); applyFocus(); }
             else if (action === 'UP') {
-                if (activeFocusNodes.hub.length) focusZone = 'hub';
+                if (activeFocusNodes.recent.length) focusZone = 'recent';
+                else if (activeFocusNodes.hub.length) focusZone = 'hub';
                 else if (activeFocusNodes.header.length) focusZone = 'header';
                 applyFocus();
             } else if (action === 'DOWN') { if (activeFocusNodes.grid.length) focusZone = 'grid'; applyFocus(); }
@@ -1609,17 +1740,20 @@
         isActive: function () { return isUiActive() && hasClass(root, 'ng-shell-ready'); },
         go: go,
         render: render,
+        applyPrefs: applyPrefs,
         handleInput: handleInput,
         onSearchInputExit: onSearchInputExit,
         onReturnFromPlayer: onReturnFromPlayer,
         openNav: function () { setNavOpen(true); focusZone = 'nav'; applyFocus(); },
-        closeNav: function () { setNavOpen(false); focusZone = route === 'settings' ? 'set-cats' : 'grid'; applyFocus(); },
+        closeNav: function () { setNavOpen(false); restoreContentFocus(); },
         openModal: openModal,
         closeModal: closeModal,
         openSettingsPicker: function (catIdx, rowIdx) {
             setCatIndex = catIdx || 0;
             setRowIndex = rowIdx || 0;
             route = 'settings';
+            focusZone = 'set-rows';
+            lastContentZone = 'set-rows';
             render();
             var item = S.getCategories()[setCatIndex].items[setRowIndex];
             if (item) S.activateItem(item, openSettingsPicker, render, function (cfg) { openModal('confirm', cfg); });

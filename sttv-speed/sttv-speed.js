@@ -1,5 +1,5 @@
 /*!
- * sttv-speed.js v1.4.0 - pitch-preserving VOD & Clip playback speed for SmartTwitchTV on webOS.
+ * sttv-speed.js v1.4.1 - pitch-preserving VOD & Clip playback speed for SmartTwitchTV on webOS.
  * Load AFTER webosCompatBridge.js. Two ways to speed the video up, one audio engine:
  *   native  the platform player honours playbackRate: <video> keeps playing natively at `speed` (muted)
  *   v2b     the platform player ignores playbackRate (LG webOS 25 / M59LA: native HLS and MSE both locked at 1.00x):
@@ -77,6 +77,9 @@
  * v1.4.0: Roadmap Item 10: pitch-preserving Clip playback speed (0.25-2x) on webOS 25 via progressive MP4 -> video-only
  *       fMP4 remux (moov parser + GOP moof/mdat fragments) fed through the existing v2b MSE hook, with MP4 AAC audio
  *       decoded directly into WSOLA via ClipAudioSource. Safe fallback to native 1x if a clip cannot be remuxed.
+ * v1.4.1: live-updating DVR VOD support (index-dvr.m3u8 on webOS 25 Starfish): automatic 1x hls.js DVR controller with
+ *       native passthrough audio so duration grows and backwards seek works despite negative native seekable windows;
+ *       seamless dvr <-> v2b speed transitions; live audio playlist refresh in HlsSource; skip blocking prefetch on !ended.
  * Kill switch:   localStorage.STTV_SPEED_MODE = 'off'    (modes: auto | native | off)
  * v2b:           localStorage.STTV_SPEED_V2B = 'auto' (use when the TV ignores playbackRate) | 'force' | 'off'
  *                default = the script tag's data-v2b attribute (app build / install.sh 1.3.1: 'auto'), else 'off'
@@ -97,7 +100,7 @@
 (function (w) {
     'use strict';
     if (!w || (w.STTVSpeed && w.STTVSpeed.version)) return;
-    var VERSION = '1.4.0';
+    var VERSION = '1.4.1';
     var SELF_EL = (w.document && w.document.currentScript) || null;
     var SELF_SRC = (SELF_EL && SELF_EL.src) || '';
     var doc = w.document;
@@ -1480,6 +1483,7 @@
     function HlsSource(eng) {
         this.e = eng; this.pl = null; this.mp4 = null; this.info = null; this.ref = {}; this.inflight = 0;
         this.reqs = {}; this.live = {}; this.dead = false; this.bytes = 0; this.noAudio = 0; this.s = null;
+        this.refreshing = false; this.refreshAt = 0;
     }
     // 1.3.5 (TV report: engine:source:timeout after a re-engage on a saturated link): a playlist request that times out /
     // fails on the network is retried once (15 s) before the engine gives up; VOD playlists are cached for 5 min
@@ -1564,9 +1568,43 @@
             });
         }).then(null, function (e) { ev('base_ref_failed', errStr(e)); });
     };
+    HlsSource.prototype._refreshPl = function () {
+        var self = this;
+        if (this.dead || !this.s || !this.s.audio || !this.pl || this.pl.ended || this.refreshing) return;
+        this.refreshing = true;
+        this.refreshAt = now();
+        var base = /^blob:/i.test(this.s.audio) ? (this.e.info.u || w.location.href) : this.s.audio;
+        plText(this.s.audio, self).then(function (txt) {
+            self.refreshing = false;
+            if (self.dead || !self.pl || !isMediaText(txt)) return;
+            var np = parseMedia(txt, base);
+            if (!np.segs || !np.segs.length) return;
+            var added = 0, oldLen = self.pl.segs.length, k, sg;
+            if (np.segs.length > oldLen) {
+                for (k = oldLen; k < np.segs.length; k++) {
+                    sg = np.segs[k];
+                    sg.i = self.pl.segs.length;
+                    self.pl.segs.push(sg);
+                    added++;
+                }
+            }
+            if (np.total > self.pl.total) self.pl.total = np.total;
+            if (np.ended) self.pl.ended = true;
+            if (added > 0 || np.ended) {
+                ev('playlist_refreshed', { added: added, segs: self.pl.segs.length, total: Math.round(self.pl.total), ended: !!self.pl.ended });
+                self.e.kick();
+            }
+        }, function (err) {
+            self.refreshing = false;
+            if (!self.dead) ev('playlist_refresh_error', errStr(err));
+        });
+    };
     HlsSource.prototype.pump = function (ct, ahead) {
         if (!this.pl || this.dead) return;
         var segs = this.pl.segs, i0 = segAt(this.pl, Math.max(0, ct - 0.3)), i1 = segAt(this.pl, ct + ahead), i, sg, t = now();
+        if (!this.pl.ended && !this.refreshing && (ct + ahead > this.pl.total - 30) && (t - (this.refreshAt || 0) >= 10000)) {
+            this._refreshPl();
+        }
         if (i0 < 0) return;
         for (i = i0; i <= i1; i++) {
             sg = segs[i];
@@ -2603,6 +2641,10 @@
     }
     function v2bPrefetch(pl, v, gen) {
         var pm = parseMedia(pl.text, /^blob:/i.test(pl.url) ? w.location.href : pl.url), t0 = now(), n = 0, kb = 0;
+        if (!pm.ended) {
+            ev('v2b_prefetch_skip', { reason: 'live_dvr' });
+            return Promise.resolve();
+        }
         var i0 = segAt(pm, (v.currentTime || 0) + 1);
         function next(k) {
             if (gen !== v2b.gen || k < 0 || k >= pm.segs.length || n >= 2 || now() - t0 > 20000) return Promise.resolve();
@@ -2622,7 +2664,7 @@
     }
     function v2bShieldHandler(e) {
         var v = v2b.v, r;
-        if (!v || e.target !== v) return;
+        if (e.target !== v && !dvrOwns(e.target)) return;
         if (v2b.restoring) {
             r = v2b.restoring;
             if (e.type === 'loadedmetadata') {
@@ -2645,6 +2687,10 @@
             }
             return;
         }
+        if (v2b.state === 'idle' && !v2b.restoring && dvrOwns(e.target)) {
+            if (e.type === 'loadedmetadata') e.stopImmediatePropagation();
+            return;
+        }
         if (v2b.state === 'idle') return;
         e.stopImmediatePropagation();
         if (e.type === 'error') v2bFail('media_error:' + (v.error ? v.error.code : '?'));
@@ -2663,6 +2709,7 @@
         srcGuardOk = true;
         Object.defineProperty(P, 'src', { configurable: true, enumerable: d.enumerable, get: d.get, set: function (val) {
             if (this === v2b.v && !v2b.internal && v2b.state !== 'idle') v2bExternal('src');
+            if (dvrOwns(this) && !v2b.internal) dvrStop('external_src');
             return d.set.call(this, val);
         } });
     }
@@ -2814,13 +2861,133 @@
             if (w.NgPlayer && typeof w.NgPlayer.updateMiniSpeed === 'function') w.NgPlayer.updateMiniSpeed();
         } catch (e) {}
     }
+    var dvr = { hls: null, v: null, key: '', origSrc: '', gen: 0, starting: false, levelDur: 0, isLive: false, recovered: 0, failedKey: '' };
+    function hasBadSeekable(v) {
+        try { return !!(v && v.seekable && v.seekable.length > 0 && isFinite(v.seekable.start(0)) && v.seekable.start(0) < 0); } catch (e) { return false; }
+    }
+    function isLiveDvrVod(v, st) {
+        if (!st || st.t !== 2 || !v || isFinite(v.duration)) return false;
+        return hasBadSeekable(v) || /index-dvr\.m3u8/i.test(srcOf(v));
+    }
+    function dvrOwns(v) {
+        return !!(dvr.hls && v && dvr.v === v);
+    }
+    function dvrStop(reason) {
+        var had = !!dvr.hls || dvr.starting;
+        dvr.gen++;
+        var h = dvr.hls;
+        dvr.hls = null; dvr.v = null; dvr.starting = false; dvr.levelDur = 0; dvr.isLive = false; dvr.recovered = 0;
+        if (h) {
+            v2b.internal++;
+            try { h.destroy(); } catch (e) { ev('dvr_destroy_error', errStr(e)); } finally { v2b.internal--; }
+        }
+        if (had) ev('dvr_stop', reason || 'stop');
+        if (v2b.state === 'idle' && !v2b.restoring) v2bShield(false);
+    }
+    function dvrStart(v, st, origSrc, startPos, wantPlay) {
+        if (!v || !origSrc) return;
+        dvrStop('restart');
+        var gen = ++dvr.gen;
+        dvr.origSrc = origSrc;
+        dvr.key = (st && st.key) || '';
+        dvr.v = v;
+        dvr.starting = true;
+        var pos = (startPos === -1) ? -1 : ((typeof startPos === 'number' && isFinite(startPos) && startPos > 0) ? startPos : 0);
+        var play = wantPlay !== false;
+        ev('dvr_start', { pos: +pos.toFixed(2), play: play, src: String(origSrc).slice(0, 80) });
+        v2bLibs().then(function () {
+            if (gen !== dvr.gen || v2b.state !== 'idle' || ctl.speed !== 1 || mainVideo() !== v) {
+                if (gen === dvr.gen) dvr.starting = false;
+                return;
+            }
+            return v2bPlaylist({ src: origSrc, ct: pos }, st || ctl.stream);
+        }).then(function (pl) {
+            if (!pl || gen !== dvr.gen || v2b.state !== 'idle' || ctl.speed !== 1 || mainVideo() !== v) {
+                if (gen === dvr.gen) dvr.starting = false;
+                return;
+            }
+            var H = v2b.Hls, E = H.Events;
+            var hls = new H(v2bHlsConfig(pos));
+            dvr.hls = hls; dvr.starting = false; dvr.recovered = 0;
+            hls.on(E.LEVEL_LOADED, function (n, d) {
+                if (gen !== dvr.gen || !d || !d.details) return;
+                var dt = d.details;
+                var f0 = dt.fragments && dt.fragments.length ? (dt.fragments[0].start || 0) : 0;
+                dvr.levelDur = +(f0 + (dt.totalduration || 0)).toFixed(3);
+                dvr.isLive = !!dt.live;
+                try {
+                    if (w.smartTwitchTV && typeof w.smartTwitchTV.Play_UpdateDurationDiv === 'function' && dvr.levelDur > 0) {
+                        w.smartTwitchTV.Play_UpdateDurationDiv(Math.floor(dvr.levelDur * 1000));
+                    }
+                } catch (eu) {}
+            });
+            hls.on(E.MANIFEST_PARSED, function () {
+                if (gen !== dvr.gen) return;
+                if (play) {
+                    try { var p = v.play(); if (p && p.catch) p.catch(function (e) { ev('dvr_play_rejected', errStr(e)); }); } catch (e2) {}
+                } else {
+                    try { v.pause(); } catch (e3) {}
+                }
+            });
+            hls.on(E.ERROR, function (n, d) {
+                if (gen !== dvr.gen || !d || !d.fatal) return;
+                ev('dvr_error', { type: d.type, details: d.details, recovered: dvr.recovered });
+                if (dvr.recovered < 1) {
+                    dvr.recovered++;
+                    try {
+                        if (d.type === H.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+                        else hls.startLoad();
+                        return;
+                    } catch (er) {}
+                }
+                var saved = dvr.origSrc, curPos = 0;
+                try { curPos = v.currentTime || pos; } catch (ec) {}
+                dvr.failedKey = dvr.key;
+                dvrStop('fatal:' + (d.details || d.type));
+                if (mainVideo() === v && saved) {
+                    v2b.internal++;
+                    try { v.src = saved; if (curPos > 0.5) v.currentTime = curPos; } catch (es) {} finally { v2b.internal--; }
+                }
+            });
+            v2b.msSpeed = 1;
+            v2bSrcGuard();
+            v2bShield(true);
+            v2b.internal++;
+            try { hls.loadSource(pl.url); hls.attachMedia(v); } finally { v2b.internal--; }
+            ev('dvr_active', { pos: +pos.toFixed(2), src: String(pl.url).slice(0, 80) });
+        }).then(null, function (e) {
+            if (gen !== dvr.gen) return;
+            dvr.failedKey = dvr.key;
+            ev('dvr_fail', errStr(e));
+            dvrStop('fail:' + errStr(e));
+        });
+    }
+    function dvrMaintain(v) {
+        var st = ctl.stream;
+        if (cfg.mode !== 'auto' || cfg.v2b === 'off' || v2b.state !== 'idle' || dvr.hls || dvr.starting || v2bRestorePending() || ctl.speed !== 1) return;
+        if (!v || !st || !isLiveDvrVod(v, st) || (dvr.failedKey && dvr.failedKey === st.key)) return;
+        var src = srcOf(v);
+        if (!src) return;
+        var pos = 0, play = true;
+        try { pos = v.currentTime || 0; } catch (e) {}
+        // Fresh 1x DVR takeover should auto-play: upstream briefly pauses <video> during live -> rewind VOD transition.
+        dvrStart(v, st, src, pos > 1 ? pos : -1, play);
+    }
     function v2bRestore(reason) {
         if (v2b.state === 'idle') return;
         var v = v2b.v, orig = v2b.orig, pos = v2bPos(v), play = true, r;
         try { play = !v.paused || !v2b.played; } catch (e) {}
-        ev('v2b_restore', { reason: reason, pos: +pos.toFixed(2), mode: v2b.mode });
+        ev('v2b_restore', { reason: reason, pos: +pos.toFixed(2), mode: v2b.mode, isDvr: !!(orig && orig.isDvr) });
         r = v2bReset('restore');
         v2b.lastRestore = { reason: reason, at: Math.round(now()) };
+        if (orig && orig.isDvr && v2b.mode === 'takeover' && mainVideo() === v && orig.src) {
+            v2bShield(false);
+            v2bUnguard();
+            try { applyNative(v, 1); } catch (e0) {}
+            dvrStart(v, ctl.stream, orig.src, pos, play);
+            notifyUiSpeed();
+            return;
+        }
         if ((v2b.mode === 'takeover' || v2b.mode === 'clip') && r.had && orig && orig.src && mainVideo() === v) {
             var rr = v2b.restoring = { pos: pos, at: now(), play: play, src: orig.src, attempt: 1 };
             v2bHold(pos, 'restore');
@@ -3399,8 +3566,12 @@
         v2bOnPlaying(v, gen);
         ev('v2b_switch', { mode: 'clip', pos: +pos.toFixed(2), speed: s, prepMs: Math.round(v2b.switchAt - v2b.t0) });
     }
-    function v2bTakeover(v, st, s) {
-        var gen = v2bBegin(v, st, s, 'takeover'), orig = v2b.orig;
+    function v2bTakeover(v, st, s, overrideOrig) {
+        var gen = v2bBegin(v, st, s, 'takeover'), orig;
+        if (overrideOrig) {
+            v2b.orig = { src: overrideOrig.src, ct: overrideOrig.ct || 0, isDvr: true };
+        }
+        orig = v2b.orig;
         v2bLibs().then(function () {
             if (gen !== v2b.gen) throw new Error('superseded');
             return v2bPlaylist(orig, st);
@@ -3410,9 +3581,9 @@
             return v2bPrefetch(pl, v, gen);
         }).then(function () {
             if (gen !== v2b.gen) throw new Error('superseded');
-            if (mainVideo() !== v || srcOf(v) !== orig.src) throw new Error('src_changed');
+            if (mainVideo() !== v || (!orig.isDvr && srcOf(v) !== orig.src)) throw new Error('src_changed');
             v2bGuard(v);
-            v2bStartHls(v, v.currentTime || orig.ct, v2b.speed, gen);
+            v2bStartHls(v, (orig.isDvr ? orig.ct : v.currentTime) || orig.ct, v2b.speed, gen);
         }).then(null, function (e) {
             if (gen !== v2b.gen || errStr(e) === 'superseded') return;
             if (v2b.hls) v2bFail('start:' + errStr(e));
@@ -3788,7 +3959,7 @@
         v2b.lastBlock = '';
         if (cfg.v2b === 'off' || V2B_SPEEDS.indexOf(s) < 0) return false;
         var why = v2bBlocked(st, user), retry = false;
-        if (!why && pipe === 'mse' && !(v2b.appHls && v2b.appHlsMedia === v)) why = 'mse_foreign';
+        if (!why && pipe === 'mse' && !dvrOwns(v) && !dvr.starting && !(v2b.appHls && v2b.appHlsMedia === v)) why = 'mse_foreign';
         if (!why && pipe !== 'unknown' && pipe !== 'native' && pipe !== 'mse') why = 'pipe_' + pipe;
         if (!why && user && v2b.fail && v2b.fail.key === st.key && !v2b.fail.retried && now() - v2b.fail.at < V2B_COOLDOWN_MS) {
             v2b.fail.retried = true; v2b.retries++; retry = true; ev('v2b_retry', v2b.fail.reason);
@@ -3818,6 +3989,12 @@
         v2b.reeng.push({ key: st.key, at: t });
         v2b.stable = 0;
         if (st.t === 3) v2bTakeoverClip(v, st, s);
+        else if (dvrOwns(v) || dvr.starting) {
+            var savedOrig = dvr.origSrc || srcOf(v), curPos = 0;
+            try { curPos = v.currentTime || 0; } catch (ed) {}
+            dvrStop('to_v2b');
+            v2bTakeover(v, st, s, { src: savedOrig, ct: curPos });
+        }
         else if (pipe === 'mse') v2bAdopt(v, st, s);
         else v2bTakeover(v, st, s);
     }
@@ -3861,7 +4038,7 @@
         if (now() - v2b.stable < 2000) return;
         var pipe = pipeKind(v);
         if (pipe === 'unknown') { if (now() - wn.at > 10000) { v2b.want = null; ev('v2b_unavailable', 'pipe_unknown'); } return; }
-        if (v2bBlocked(st, wn.user, wn.retry) || (pipe !== 'native' && !(pipe === 'mse' && v2b.appHls && v2b.appHlsMedia === v))) { v2b.want = null; return; }
+        if (v2bBlocked(st, wn.user, wn.retry) || (pipe !== 'native' && !(pipe === 'mse' && (dvrOwns(v) || dvr.starting || (v2b.appHls && v2b.appHlsMedia === v))))) { v2b.want = null; return; }
         v2bEngage(v, st, ctl.speed, pipe, wn.user);
     }
     function v2bTimeline(v) {
@@ -3998,7 +4175,7 @@
         }
         var ok = cfg.mode === 'auto' && !!v && !!st && (st.t === 2 || st.t === 3) && s !== 1 && s >= ENGINE_MIN && s <= ENGINE_MAX;
         var pipe = v ? pipeKind(v) : null;
-        var rateBlocked = ok && ((ctl.fail && ctl.fail.key === st.key && /^rate_/.test(ctl.fail.reason) && ctl.fail.pipe !== 'v2b') || (cfg.rateGate && capIgnored(pipe)));
+        var rateBlocked = ok && ((ctl.fail && ctl.fail.key === st.key && /^rate_/.test(ctl.fail.reason) && ctl.fail.pipe !== 'v2b') || (cfg.rateGate && (capIgnored(pipe) || (dvrOwns(v) && capIgnored('native')))));
         if (ok && !rateBlocked && ctl.fail && ctl.fail.key === st.key && now() - ctl.fail.at < 30000) ok = false;
         if (ok && (rateBlocked || cfg.v2b === 'force') && v2bRoute(v, st, s, pipe, user)) {
             if (e && !(e.pipe === 'v2b' && v2bOwns(e.v))) stopEngine('v2b');
@@ -4050,7 +4227,11 @@
     function beforeMain(u, pl, t) {
         var key = streamKey(u, pl, t), prev = ctl.stream;
         if (v2b.state !== 'idle') v2bRelease('start_auto');
-        if (!prev || prev.key !== key) { v2b.want = null; v2b.fail = null; }
+        if (!prev || prev.key !== key) {
+            dvrStop('start_auto');
+            dvr.origSrc = ''; dvr.failedKey = '';
+            v2b.want = null; v2b.fail = null;
+        }
         if (!prev || prev.key !== key) {
             // New content: the app resets its speed UI to 1x without calling setPlaybackSpeed.
             ctl.speed = 1; ctl.fail = null;
@@ -4073,6 +4254,8 @@
     }
     function onStop() {
         if (v2b.state !== 'idle') v2bRelease('stop_video');
+        dvrStop('stop_video');
+        dvr.origSrc = ''; dvr.failedKey = '';
         v2b.want = null; v2b.hold = null; ctl.mainRestart = null; ctl.lastPos = null;
         ctl.speed = 1; ctl.stream = null; ctl.fail = null;
         destroyClipCache();
@@ -4151,6 +4334,13 @@
                         if (wantSpeed !== 1 && V2B_SPEEDS.indexOf(wantSpeed) >= 0) {
                             v2b.want = { key: st.key, speed: wantSpeed, pipe: 'native', at: now(), user: true, retry: false };
                         }
+                    } else if (dvrOwns(v) && st && st.t === 2) {
+                        var dvrPos = 0;
+                        try { dvrPos = v.currentTime || 0; } catch (edp) {}
+                        if (!(dvrPos > 0.5) && ctl.lastPos && ctl.lastPos.key === st.key && ctl.lastPos.pos > 0.5) dvrPos = ctl.lastPos.pos;
+                        dvrStop('set_quality');
+                        dvr.failedKey = '';
+                        if (dvrPos > 0.5) k = { pos: dvrPos, from: 'dvr_quality', ct: 0 };
                     } else {
                         k = qualityKeep(v);
                     }
@@ -4227,6 +4417,7 @@
         if (v) watchVideo(v);
         posSample(v);
         if (ctl.engine && !ctl.engine.dead && ctl.engine.v !== v) { ev('video_element_changed'); decide(); }
+        dvrMaintain(v);
         v2bMaintain(v);
     }
     // 1.3.4: the last 120 events survive an app restart (TV report: "the VOD closes" - the report after the relaunch had
@@ -4486,6 +4677,7 @@
                 } : null,
                 engine: ctl.engine ? ctl.engine.status() : null,
                 verdict: verdict(), pipe: pipeDetail(v), v2b: v2bStatus(),
+                dvr: { active: !!dvr.hls, starting: !!dvr.starting, dur: dvr.levelDur ? +dvr.levelDur.toFixed(2) : 0, live: !!dvr.isLive },
                 rateCap: { native: capGet('native'), mse: capGet('mse'), v2b: capGet('v2b'), gate: cfg.rateGate }, lastRate: ctl.lastRate,
                 lastFail: ctl.fail, webcodecs: !!w.AudioDecoder,
                 net: { mode: net.mode, path: net.decided || null, proxy: net.proxy || null, luna: lunaOk() ? lunaName() : null, blocked: net.fails },
@@ -4514,6 +4706,8 @@
             return v2bStatus();
         },
         v2bRestore: function () { v2b.want = null; v2bRestore('api'); return v2bStatus(); },
+        isDvr: function () { return !!dvr.hls; },
+        dvrDur: function () { return dvr.levelDur || 0; },
         resetRateCap: function () {
             lsSet(LS_CAP, null); ctl.gateNote = '';
             if (ctl.fail && /^rate_/.test(ctl.fail.reason)) ctl.fail = null;
@@ -4575,7 +4769,9 @@
             parseProgressiveMp4: parseProgressiveMp4, buildVideoInitSegment: buildVideoInitSegment,
             buildVideoFragment: buildVideoFragment, ClipAudioSource: ClipAudioSource,
             ClipRangeStore: ClipRangeStore, findTopMoov: findTopMoov, findTailMoov: findTailMoov,
-            v2bTakeoverClip: v2bTakeoverClip, v2bStartClipMse: v2bStartClipMse
+            v2bTakeoverClip: v2bTakeoverClip, v2bStartClipMse: v2bStartClipMse,
+            // 1.4.1
+            dvr: dvr, hasBadSeekable: hasBadSeekable, isLiveDvrVod: isLiveDvrVod, dvrStart: dvrStart, dvrStop: dvrStop
         }
     };
     w.STTVSpeed = api;

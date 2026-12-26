@@ -116,7 +116,7 @@ const win = {
   MutationObserver: FakeMutationObserver,
   requestAnimationFrame: (fn) => { rafQueue.push(fn); return rafQueue.length; },
   setTimeout,
-  TwitchNG: { version: '2.0.1' }
+  TwitchNG: { version: '2.0.2' }
 };
 win.window = win;
 
@@ -132,7 +132,7 @@ function flushObserverMicrotasks() {
   }
 }
 
-ok(typeof win.NgUi === 'object' && win.NgUi.version === '2.0.1', 'NgUi inherits version from TwitchNG (2.0.1)', win.NgUi && win.NgUi.version);
+ok(typeof win.NgUi === 'object' && win.NgUi.version === '2.0.2', 'NgUi inherits version from TwitchNG (2.0.2)', win.NgUi && win.NgUi.version);
 ok(observers.length >= 1, 'MutationObserver attached to #screens_holder', { count: observers.length });
 
 const initialRaf = rafQueue.shift();

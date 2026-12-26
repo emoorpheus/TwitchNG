@@ -42,7 +42,6 @@
             id: 'player', ico: 'ng-ico-play', en: 'Player & Speed', ru: 'Плеер и скорость',
             items: [
                 { key: 'default_quality', en: 'Default quality', ru: 'Качество по умолчанию', descEn: 'Initial resolution when opening streams or VODs.', descRu: 'Стартовое разрешение при запуске видео.' },
-                { key: 'speed_adjust', type: 'toggle', en: 'Pitch-preserving speed', ru: 'Скорость с сохранением тона', descEn: 'Enable sttv-speed 0.25–2× engine in VODs and Clips.', descRu: 'Движок sttv-speed 0.25–2× в записях и клипах.' },
                 { key: '_ng_remember_speed', type: 'ng-remember-speed', en: 'Remember VOD & Clip speed', ru: 'Запоминать скорость VOD и клипов', descEn: 'Auto-apply your last selected speed when opening a new VOD or clip.', descRu: 'Автоматически применять последнюю выбранную скорость.' },
                 { key: '_ng_seek_step', type: 'ng-seek-step', en: 'D-pad seek step', ru: 'Шаг перемотки с пульта', descEn: 'Jump interval for Left/Right timeline and Rewind/FF keys.', descRu: 'Интервал перемотки для стрелок и кнопок ◀◀ / ▶▶.' },
                 { key: '_ng_mini_speed_badge', type: 'ng-mini-speed-badge', en: 'Persistent mini speed badge', ru: 'Мини-индикатор скорости', descEn: 'Show a dimmed corner speed pill while VOD/Clip speed is not 1×.', descRu: 'Показывать приглушённую метку скорости, когда она ≠ 1×.' },
@@ -105,6 +104,19 @@
     function seekLabels() {
         return isRu() ? ['Авто', '10 с', '15 с', '30 с', '60 с'] : ['Auto', '10s', '15s', '30s', '60s'];
     }
+    function notifPosLabels() {
+        return isRu()
+            ? ['Сверху слева', 'Сверху по центру', 'Сверху справа', 'Снизу слева', 'Снизу по центру', 'Снизу справа']
+            : ['Top left', 'Top center', 'Top right', 'Bottom left', 'Bottom center', 'Bottom right'];
+    }
+    function notifyLivePref(key) {
+        if (key === 'hide_main_clock' || key === 'app_animations') {
+            try { if (w.NgShell && w.NgShell.applyPrefs) w.NgShell.applyPrefs(); } catch (e) {}
+        }
+        if (key === 'hide_player_clock' || key === 'app_animations') {
+            try { if (w.NgPlayer && w.NgPlayer.refresh) w.NgPlayer.refresh(); } catch (e2) {}
+        }
+    }
     function lsGet(k) { try { return w.localStorage ? w.localStorage.getItem(k) : null; } catch (e) { return null; } }
     function lsSet(k, v) { try { if (w.localStorage) { if (v === null) w.localStorage.removeItem(k); else w.localStorage.setItem(k, String(v)); } } catch (e) {} }
 
@@ -144,6 +156,9 @@
             return { isToggle: item.type === 'toggle', boolVal: false, label: '—', values: [], index: 0 };
         }
         var vals = st.values || [];
+        if (item.key === 'live_notification_position') {
+            vals = notifPosLabels();
+        }
         var isBool = item.type === 'toggle' || vals.length === 2;
         var lbl = vals[st.index] !== undefined ? String(vals[st.index]) : String(st.index);
         return {
@@ -222,6 +237,7 @@
         if (st.isToggle) {
             var next = st.index === 1 ? 0 : 1;
             if (core && core.setSetting) core.setSetting(item.key, next);
+            notifyLivePref(item.key);
             if (onRefresh) onRefresh();
             return;
         }
@@ -233,6 +249,7 @@
                 activeIndex: st.index,
                 onSelect: function (idx) {
                     if (core && core.setSetting) core.setSetting(item.key, idx);
+                    notifyLivePref(item.key);
                     if (onRefresh) onRefresh();
                 }
             });

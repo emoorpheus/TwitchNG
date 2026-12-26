@@ -1,6 +1,6 @@
 /*
- * twitchng.js 2.0.1 - Twitch NG app layer, ES5. NG = Next-Gen.
- * Version line: 2.0.1 patch release.
+ * twitchng.js 2.0.2 - Twitch NG app layer, ES5. NG = Next-Gen.
+ * Version line: 2.0.2 patch release.
  * pre-release 02: About shows the webOS version + firmware from the system (luna systemproperty getSystemInfo; on webOS 25
  *   PalmSystem.deviceInfo.platformVersion is the firmware number, TV report: "webOS 33.30.97"); honest clip wording
  *   (clips are MP4: speed only where the TV itself applies it); What's new for pre-release 02.
@@ -27,7 +27,7 @@
  */
 (function (w) {
     'use strict';
-    var VERSION = '2.0.1', PRE = false, PRE_N = '', YEAR = '2026', doc = w.document, root = doc && doc.documentElement;
+    var VERSION = '2.0.2', PRE = false, PRE_N = '', YEAR = '2026', doc = w.document, root = doc && doc.documentElement;
     if (!root || w.TwitchNG) return;
     function lsGet(k) { try { return w.localStorage.getItem(k); } catch (e) { return null; } }
     function lsSet(k, v) { try { if (v === null) w.localStorage.removeItem(k); else w.localStorage.setItem(k, v); } catch (e) {} }
@@ -116,11 +116,11 @@
             newsTitle: 'Что нового',
             aboutLabel: 'О приложении',
             news: [
-                'Twitch NG 2.0.1: исправлены пустые видео (VOD) и клипы в хабе канала, а также эфиры и HTTP 400 для клипов в хабе категории.',
-                'Исправлена кнопка «Смотреть эфир» в хабе канала и сброс кэша при переключении между каналами и категориями.',
-                'В хабах канала и категории добавлены фильтры «Прошедшие трансляции / Лучшие моменты» и выбор периода клипов.',
-                'Из 2.0.0: собственный OLED-интерфейс (NgShell, NgPlayer, NgInput), CH± заппинг, цветные кнопки пульта и колесо Magic Remote.',
-                'Движок 1.4.0: скорость 0.25–2× на VOD (включая fMP4) и клипах на webOS 25 с сохранением высоты звука.'
+                'Twitch NG 2.0.2: возвращён обновляемый VOD прямого эфира — кнопка VOD в плеере, зелёная кнопка / Rewind, меню карточки и хаб канала.',
+                'Движок 1.4.1: hls.js DVR на 1× для index-dvr.m3u8 на webOS 25 (реальная длительность, перемотка назад, рост длительности на паузе).',
+                'Плавное переключение live-updating VOD между 1× и 1.5×–2× без сброса к началу, обновление живого аудио-плейлиста.',
+                'Исправлен расчёт шкалы времени при отрицательном seekable в webosCompatBridge.js и добавлен бейдж LIVE VOD.',
+                'Из 2.0.1: исправлены хабы канала и категории, фильтры VOD и период клипов.'
             ],
             preNote: 'Предварительная версия: 1.0.0 станет релизом, когда все найденные проблемы будут исправлены.'
         },
@@ -145,11 +145,11 @@
             newsTitle: 'What\'s new',
             aboutLabel: '',
             news: [
-                'Twitch NG 2.0.1: fixed empty Channel Hub Videos (VODs) and Clips, plus Category Hub Live streams and HTTP 400 on Category Clips.',
-                'Fixed Channel Hub "Watch Live" button and cache reset when switching channels or categories.',
-                'Added Past Broadcasts / Highlights filters and Clip period pills inside Channel and Category hubs.',
-                'From 2.0.0: self-owned OLED UI (NgShell, NgPlayer, NgInput), CH± zapping, color hotkeys, and Magic Remote wheel/seek.',
-                'Engine 1.4.0: pitch-preserving 0.25–2× speed on VODs (incl. fMP4) and webOS 25 Clips.'
+                'Twitch NG 2.0.2: restored live-updating VOD for ongoing streams (player VOD button, Green/Rewind keys, card menu, Channel Hub).',
+                'Engine 1.4.1: 1× hls.js DVR controller for index-dvr.m3u8 on webOS 25 (real duration, rewind, growing duration while paused).',
+                'Seamless 1× ↔ 1.5×–2× catch-up on live-updating VODs with live audio playlist refresh and skipped blocking prefetch.',
+                'Fixed negative seekable handling in webosCompatBridge.js and added LIVE VOD badge + Switch to Live / Open full VOD rows.',
+                'From 2.0.1: fixed Channel and Category Hub loading and added VOD/Clip filters.'
             ],
             preNote: 'Pre-release: 1.0.0 becomes a release once every reported issue is fixed.'
         }
@@ -279,6 +279,7 @@
             return applyUi();
         },
         aboutLabel: function (def) { return T().aboutLabel || def; },
+        markHtml: function () { return MARKS[VARIANT] || ''; },
         aboutHtml: aboutHtml, newsHtml: newsHtml, newsLabel: newsLabel, authHelp: authHelp, lang: lang,
         state: function () {
             return { name: NAME, version: VERSION, preRelease: PRE, preReleaseN: PRE_N, variant: VARIANT, lang: lang(), engine: engineVersion() || null,

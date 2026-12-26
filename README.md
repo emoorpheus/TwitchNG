@@ -26,7 +26,7 @@
 
 **Twitch Next-Gen (Twitch NG)** is a community-driven, standalone Twitch application designed from the ground up for LG webOS Smart TVs. It installs under its own dedicated application identity (`com.twitchng.tv`), running side-by-side with the stock Twitch app without overwriting, replacing, or interfering with it.
 
-With **Twitch NG 2.0.1** and **`sttv-speed 1.4.0`**, the entire app runs on a self-owned 10-foot True Black (`#000000`) OLED interface (`NgShell`, `NgBrowse`, `NgSettings`, `NgPlayer`, `NgInput`) with **Onest** typography and sharp **Lucide** vector icons — delivering pitch-preserving **0.25×–2×** speed on both **VODs (including CMAF fMP4) and Clips on webOS 25**, Channel &amp; Category Hubs with VOD/Clip filters, instant **CH±** live channel zapping, LG color hotkeys, and full Magic Remote wheel &amp; click-to-seek support.
+With **Twitch NG 2.0.2** and **`sttv-speed 1.4.1`**, the entire app runs on a self-owned 10-foot True Black (`#000000`) OLED interface (`NgShell`, `NgBrowse`, `NgSettings`, `NgPlayer`, `NgInput`) with **Onest** typography and sharp **Lucide** vector icons — delivering pitch-preserving **0.25×–2×** speed on **live-updating DVR VODs, VODs (including CMAF fMP4), and Clips on webOS 25**, Channel &amp; Category Hubs with VOD/Clip filters, instant **CH±** live channel zapping, LG color hotkeys, and full Magic Remote wheel &amp; click-to-seek support.
 
 <p align="center">
   <img src="docs/screenshots/en/home.jpg" width="90%" alt="Twitch Next-Gen 2.0.1 Home Screen in OLED Mode" />
@@ -36,8 +36,9 @@ With **Twitch NG 2.0.1** and **`sttv-speed 1.4.0`**, the entire app runs on a se
 
 ---
 
-## 🆕 What's New in 2.0.1 / 2.0.0
+## 🆕 What's New in 2.0.2 / 2.0.1 / 2.0.0
 
+- **2.0.2 (Live-Updating VOD / Rewind VOD &amp; UI Polish, Engine 1.4.1):** Restored opening the ongoing stream's live-updating VOD archive from the player dock (`VOD` button), Live `More options`, `REWIND` / `Green` remote keys, live card context menu, and Channel Hub. Added a 1× `hls.js` DVR controller for webOS 25 `index-dvr.m3u8` (real duration, rewind, growing duration while paused), seamless `1× ↔ 1.5×–2×` catch-up with live audio playlist refresh and auto-play on open, and fixed negative `seekable` handling in `webosCompatBridge.js`. Completed a full UI/UX polish pass: 1:1 circular timeline thumb and instant seek pill, unified OLED-safe purple focus in player drawers and dock, chat dimming under OSD/drawers, solid top-left Zap HUD, optical icon centering, SVG brand mark in nav rail, true `3:4` category posters, D-pad recent search chips, settings cleanup (`speed_adjust` removed, localized notification positions, `hide_main_clock` / `hide_player_clock` / `app_animations` wired), and index-0 scroll-back/focus fixes.
 - **2.0.1 (Hotfix &amp; Hub Filters):** Fixed empty Channel Hub Videos (VODs) &amp; Clips, empty Category Hub Live streams &amp; `HTTP 400` on Category Clips, Channel Hub "Watch Live" action, and stale cache resets when switching channels or categories. Added **Past Broadcasts / Highlights** and **Clip period** filter pills inside Channel and Category Hubs.
 - **2.0.0 (Major Release, Engine 1.4.0):** Complete ground-up UI rebuild (`NgShell`, `NgPlayer`, `NgInput`), pitch-preserving **0.25×–2× Clip speed** on webOS 25 (`ClipRangeStore` HTTP `206` range streaming, `-43%` startup time), `hls.js` fMP4 audio stripping with `0` `bufferAppendError`, **CH±** live channel zapping with Zap HUD, **Red/Green/Yellow/Blue** player hotkeys, playback QoL settings (remember speed, D-pad seek step, dimmed mini speed badge), Magic Remote wheel &amp; timeline click-to-seek, and **5.4× faster cold launch** (~`2 s`).
 
@@ -165,13 +166,13 @@ Ensure your TV is in **Developer Mode** or has **Root** (via [webosbrew.org](htt
 
 ### Method 2: webOS CLI (ares-cli)
 ```bash
-ares-install -d tv com.twitchng.tv_2.0.1_all.ipk
+ares-install -d tv com.twitchng.tv_2.0.2_all.ipk
 ares-launch -d tv com.twitchng.tv
 ```
 
 ### Method 3: Rooted TV over SSH
 ```bash
-scp com.twitchng.tv_2.0.1_all.ipk root@$TV_HOST:/tmp/com.twitchng.tv.ipk
+scp com.twitchng.tv_2.0.2_all.ipk root@$TV_HOST:/tmp/com.twitchng.tv.ipk
 ssh root@$TV_HOST 'luna-send -n 1 luna://com.webos.appInstallService/dev/install "{\"id\":\"com.twitchng.tv\",\"ipkUrl\":\"/tmp/com.twitchng.tv.ipk\",\"subscribe\":false}"'
 ```
 
@@ -224,7 +225,7 @@ npm run build
 ```
 
 The resulting package will be created at:
-- `dist/com.twitchng.tv_2.0.1_all.ipk`
+- `dist/com.twitchng.tv_2.0.2_all.ipk`
 
 ---
 

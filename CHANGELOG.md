@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-26
+
+Patch release restoring live-updating DVR VOD (Rewind VOD) for ongoing livestreams with engine **`sttv-speed 1.4.1`**.
+
+### Added
+- **Live-Updating VOD (Rewind VOD) Entry Points (`ng-player.js`, `ng-browse.js`, `ng-shell.js`):**
+  - `VOD` button directly in the Live player dock right next to Quality.
+  - `Time-shift / Rewind` → `Watch live VOD (rewind & speed)` in Live `More options`, plus `Switch to Live stream` in VOD/Clip and `Open full VOD` in Clip.
+  - Remote hotkeys in Live mode: `REWIND (412)` and `Green (404)` open the live-updating VOD.
+  - Live card context drawer (`Hold OK`) → `Watch as VOD (rewind & speed)`.
+  - Channel Hub header button `Rewind VOD` / `VOD эфира` next to `Watch Live`.
+  - `LIVE VOD` badge pill in player OSD when watching an in-progress stream archive.
+- **Engine `sttv-speed 1.4.1` DVR Controller (`sttv-speed/sttv-speed.js`):**
+  - Automatically attaches 1× `hls.js` DVR (`msSpeed = 1`, native passthrough audio) for `index-dvr.m3u8` / negative-`seekable` live archives on webOS 25 Starfish so real duration displays, backwards seek works, and duration keeps growing while paused.
+  - Seamless `dvr ↔ v2b` transitions (`1× → 1.5×–2× → 1×`) preserving playback position and falling back to DVR 1× on failure or quality change.
+  - `HlsSource.prototype._refreshPl()` refreshes live-updating (`!ended`) audio playlists so catch-up playback doesn't run out of audio.
+  - `v2bPrefetch()` skips blocking prefetch on `!pm.ended` DVR streams.
+  - Added `tests/app/dvr-unit.mjs`.
+
+### Fixed
+- **webOS 25 Negative `seekable` Bug (`build/build-app.mjs`):** Counted patch on `webosCompatBridge.js` ignores negative `seekStartSeconds` (Starfish `INT64_MIN` window) and falls back to `buffered.end`, fixing stuck `00:10` duration and clamped seeks in `getVideoTimelineState()`, `seekMainToMs()`, `TwitchNGCore.getTime()`, and `TwitchNGCore.seekTo()`.
+- **Full UI/UX Audit & Polish Pass (`ng-player.{css,js}`, `ng-app.css`, `ng-shell.js`, `ng-settings.js`, `twitchng.js`, `tools/make-ng-icons.mjs`, `ng-icons.css`, `sttv-speed.js`):**
+  - 1:1 circular timeline scrubber thumb (detached from scaled `.ng-osd-track`) and instant seek-pill update inside `updateFocus()`.
+  - Unified OLED-safe purple focus in player drawers and dock (no white flashbang rows), chat dimming (`0.22` under OSD, `0.06` under drawers), solid top-left Zap HUD, live prev/next hidden when empty, dead Android rows omitted on webOS, dynamic engine version label, and `hide_player_clock` support.
+  - Real SVG brand mark (`TwitchNG.markHtml()`) in nav rail, optical icon centering (`vertical-align: 0 !important`), true `3:4` category posters fitting 2 full rows at 1080p, padding/fade masks eliminating clipping across nav/settings/drawers/recent chips, zero-jitter `inset` focus in settings rows, D-pad reachable recent search chips, `gridCols = 1` on Account screen, signed-in empty state on Followed/Channels, Russian runtime formatting, centered About with `.ng-logo` fix, close hints and backdrop click-to-close on modals.
+  - Removed misleading Android ExoPlayer `speed_adjust` toggle, localized `live_notification_position` values (`0..5`), wired `hide_main_clock` / `app_animations` (`ng-no-anim`), fixed index-0 scroll-back and settings picker focus restoration (`lastContentZone`), and defaulted fresh `dvrMaintain()` takeover to `play = true`.
+
 ## [2.0.1] - 2026-12-25
 
 Patch release fixing contextual screen initialization across Channel Hub and Category Hub (engine stays **`sttv-speed 1.4.0`**).

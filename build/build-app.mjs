@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * build-app.mjs 2.0.1 - standalone webOS IPK: the TV web app with sttv-speed built in (optional Twitch NG app layer).
+ * build-app.mjs 2.0.2 - standalone webOS IPK: the TV web app with sttv-speed built in (optional Twitch NG app layer).
  * Base: a SmartTwitchWebOSTV checkout (webOS wrapper app + webosCompatBridge.js + the bundled web app in release/),
  * used as is except:
  *   release/index.html   + <script src="githubio/js/sttv-speed.js?v=X" data-v2b="auto"> right after the bridge tag
@@ -279,7 +279,7 @@ function ngMain(T) {
             'toggleGameFollow:function(){try{if(Rg()){AH();return!0}}catch(x){}return!1},' +
             'playLive:function(data,screenName){try{if(!data)return!1;n3();s=data;I.data=data;d.Play_isHost=!1;Wj();W7("live",s[6],s[3],s[15],screenName||"Live");return!0}catch(x){return!1}},' +
             'playVod:function(data,screenName){try{if(!data)return!1;n3();s=data;d.Main_selectedChannelDisplayname=s[1];XH=s[2];I.data[3]=s[3]||"";ZH=I.data[3]?wt+ae+I.data[3]:"";KH=s[4];' +
-            'if(s[16])I.data[18]=s[16];d.Main_selectedChannel=s[6];d.ChannelVod_vodId=s[7];QH=s[9];WH=s[10];oM=parseInt(s[11],10)||0;d.Main_selectedChannel_id=s[14];d.Main_selectedChannelLogo=(s[15]&&String(s[15]).indexOf("http")===0)?s[15]:"";' +
+            'if(s[16])I.data[18]=s[16];d.Main_selectedChannel=s[6];d.ChannelVod_vodId=s[7];QH=s[9];WH=s[10];oM=parseInt(s[11],10)||0;LP=!1;d.Main_selectedChannel_id=s[14];d.Main_selectedChannelLogo=(s[15]&&String(s[15]).indexOf("http")===0)?s[15]:"";' +
             'e3();W7("vod",s[6],s[3],s[9],screenName||"Vod");return!0}catch(x){return!1}},' +
             'playClip:function(data,screenName){try{if(!data)return!1;n3();RH=(s=data)[0];oM=parseInt(s[1],10)||0;d.Main_selectedChannel_id=s[2];I.data[3]=s[3]||"";LH=I.data[3]?ae+I.data[3]:"";' +
             'if(s[18]){YH=s[18];I.data[18]=YH}d.Main_selectedChannelDisplayname=s[4];d.Main_selectedChannelLogo=s[5];HH=s[7];d.Main_selectedChannel=s[6];d.ChannelVod_vodId=s[8];' +
@@ -315,11 +315,42 @@ function ngMain(T) {
             'isUserFeed:function(){try{return!!Eee()}catch(x){return!1}},' +
             'isMultiDialog:function(){try{return!!qL()}catch(x){return!1}},' +
             'isElementShowing:function(id){try{return!!aC(id)}catch(x){return!1}},' +
-            'getTime:function(){var c=0;try{c=h?(ZI()||0)/1e3:zT&&d1&&d1.currentTime?d1.currentTime:(ZI()||0)/1e3}catch(x){c=0}' +
-            'return{cur:c||0,dur:oM||0,buf:GO||0,jumpTo:uN||0,jumpDelta:aN||0,isJumping:!!tN,isOs:!!h}},' +
+            'getTime:function(){var c=0,v=null,liveDur=0;try{v=document.getElementById("sttv_main")||d1}catch(x){}' +
+            'try{if(v){if(isFinite(v.duration)&&v.duration>0)liveDur=v.duration;' +
+            'else if(e.STTVSpeed&&e.STTVSpeed.dvrDur&&e.STTVSpeed.dvrDur()>0)liveDur=e.STTVSpeed.dvrDur();' +
+            'else{try{if(v.seekable&&v.seekable.length>0){var sk0=v.seekable.start(0),sk1=v.seekable.end(v.seekable.length-1);if(isFinite(sk0)&&isFinite(sk1)&&sk0>=0&&sk1>sk0)liveDur=sk1}}catch(x){}' +
+            'if(!(liveDur>0)&&v.buffered&&v.buffered.length>0){var be=v.buffered.end(v.buffered.length-1);if(isFinite(be)&&be>0)liveDur=be}}}}catch(x){}' +
+            'try{c=h?(ZI()||0)/1e3:zT&&d1&&d1.currentTime?d1.currentTime:(ZI()||0)/1e3}catch(x){c=0}' +
+            'if(v&&isFinite(v.currentTime)&&(c<=0||($L&&c<=12&&v.currentTime>15)))c=v.currentTime;' +
+            'var dur=oM||0;if($L&&liveDur>0&&(liveDur>dur||dur<=12)){dur=liveDur;oM=liveDur}' +
+            'var buf=GO||0;if(v&&v.buffered&&v.buffered.length>0){try{var be2=v.buffered.end(v.buffered.length-1);if(isFinite(be2)&&be2>buf)buf=be2}catch(x){}}' +
+            'var isLv=!!(($L&&LP)||(e.STTVSpeed&&e.STTVSpeed.isDvr&&e.STTVSpeed.isDvr()));' +
+            'return{cur:c||0,dur:dur,buf:buf,jumpTo:uN||0,jumpDelta:aN||0,isJumping:!!tN,isOs:!!h,isLiveVod:isLv}},' +
             'togglePlay:function(m){try{iV(m)}catch(x){}},' +
-            'seekTo:function(s){try{if($L||zT){uN=Math.max(0,Math.min(oM||0,s));iG()}}catch(x){}},' +
+            'seekTo:function(s){try{if($L||zT){var maxD=oM||0;try{var v=document.getElementById("sttv_main")||d1;if(v){if(isFinite(v.duration)&&v.duration>maxD)maxD=v.duration;else if(e.STTVSpeed&&e.STTVSpeed.dvrDur&&e.STTVSpeed.dvrDur()>maxD)maxD=e.STTVSpeed.dvrDur();else if(v.buffered&&v.buffered.length>0){var be=v.buffered.end(v.buffered.length-1);if(isFinite(be)&&be>maxD)maxD=be}}}catch(x){}if(maxD>oM&&$L)oM=maxD;uN=Math.max(0,Math.min(maxD||0,s));iG()}}catch(x){}},' +
             'seekBy:function(d){try{var t=e.TwitchNGCore.getTime(),b=t.isJumping?t.jumpTo:t.cur;e.TwitchNGCore.seekTo(b+d)}catch(x){}},' +
+            'hasLiveRewind:function(){try{return!!(pM&&I&&I.data&&I.data[7]&&rM&&rM[I.data[7]])}catch(x){return!1}},' +
+            'openLiveRewind:function(cb){try{if(!pM||!I||!I.data||!I.data[7]){if(cb)cb(!1,"not_live");return!1}' +
+            'var sid=String(I.data[7]),uid=String(I.data[14]||"");' +
+            'if(rM&&rM[sid]){j[_E].enterKey();if(cb)cb(!0,rM[sid]);return!0}' +
+            'if(!uid){if(cb)cb(!1,"no_uid");return!1}' +
+            'C3(b4+"videos?first=1&user_id="+uid+"&type=archive&sort=time",function(txt){' +
+            'try{var o=JSON.parse(txt),v=o&&o.data&&o.data.length?o.data[0]:null;' +
+            'if(v&&v.stream_id&&v.stream_id.toString()===sid){try{K3(sid,v.id,null)}catch(y){}rM[sid]=v.id;j[_E].enterKey();if(cb)cb(!0,v.id)}' +
+            'else if(cb)cb(!1,"no_vod")}catch(y){if(cb)cb(!1,"parse")}},function(){if(cb)cb(!1,"net")},0,null,!0);return!0}catch(x){return!1}},' +
+            'openLiveVodForStream:function(raw,cb){try{if(!raw||!raw[14]||!raw[7])return!1;var uid=String(raw[14]),sid=String(raw[7]);' +
+            'var go=function(vid){try{rM[sid]=vid;n3();s=raw;I.data=raw;' +
+            'd.Main_selectedChannel=raw[6]||"";d.Main_selectedChannelDisplayname=raw[1]||raw[6]||"";' +
+            'd.Main_selectedChannel_id=uid;d.Main_selectedChannelLogo=(raw[9]&&String(raw[9]).indexOf("http")===0)?raw[9]:"";' +
+            'd.ChannelVod_vodId=vid;XH=raw[2]||"";ZH=raw[3]?wt+ae+raw[3]:"";QH=raw[15]||"";WH="";' +
+            'oM=0;D4=0;pM=!1;LP=!0;e3();W7("vod",raw[6],raw[3],raw[15],"Rewind");if(cb)cb(!0,vid)}catch(y){if(cb)cb(!1,"")}};' +
+            'if(rM&&rM[sid]){go(rM[sid]);return!0}' +
+            'C3(b4+"videos?first=1&user_id="+uid+"&type=archive&sort=time",function(txt){' +
+            'try{var o=JSON.parse(txt),v=o&&o.data&&o.data.length?o.data[0]:null;' +
+            'if(v&&v.stream_id&&v.stream_id.toString()===sid){try{K3(sid,v.id,null)}catch(y){}go(v.id)}' +
+            'else if(cb)cb(!1,"no_vod")}catch(y){if(cb)cb(!1,"parse")}},function(){if(cb)cb(!1,"net")},0,null,!0);return!0}catch(x){return!1}},' +
+            'canOpenLive:function(){try{return!!((zT||$L)&&TD&&TD.length)}catch(x){return!1}},' +
+            'canOpenClipVod:function(){try{return!!(zT&&NT&&d.ChannelVod_vodId)}catch(x){return!1}},' +
             'hasNext:function(){return!!RT},hasPrev:function(){return!!UT},' +
             'playNext:function(){try{kD()}catch(x){}},playPrev:function(){try{AD()}catch(x){}},' +
             'getCurrentLiveId:function(){try{return I&&I.data?String(I.data[6]||I.data[14]||""):""}catch(x){return""}},' +
@@ -536,6 +567,28 @@ function unusedRefs(root, names) {
     }
     return hits;
 }
+const BRIDGE_PATCHES = [
+    { what: 'webosCompatBridge: ignore negative seekable window (webOS 25 index-dvr.m3u8)', n: 1,
+        from: 'if (isFinite(out.seekStartSeconds) && isFinite(out.seekEndSeconds) && out.seekEndSeconds > out.seekStartSeconds) {',
+        to: 'if (isFinite(out.seekStartSeconds) && out.seekStartSeconds >= 0 && isFinite(out.seekEndSeconds) && out.seekEndSeconds > out.seekStartSeconds) {' },
+    { what: 'webosCompatBridge: fallback to buffered end when duration/seekable unavailable', n: 1,
+        from: '            } catch (e) {}\n        }\n        if (out.durationMs > 0) {',
+        to: '            } catch (e) {}\n        }\n        if (out.durationMs <= 0) {\n            try {\n                if (video.buffered && video.buffered.length > 0) {\n                    var bufEnd = parseFloat(video.buffered.end(video.buffered.length - 1));\n                    if (isFinite(bufEnd) && bufEnd > 0) {\n                        out.durationMs = Math.floor(Math.max(bufEnd, isFinite(currentSeconds) && currentSeconds > 0 ? currentSeconds : 0) * 1000);\n                    }\n                }\n            } catch (e2) {}\n        }\n        if (out.durationMs > 0) {' },
+    { what: 'webosCompatBridge: seekMainToMs requires non-negative seekStartSeconds', n: 1,
+        from: 'if (timeline.useSeekableWindow && isFinite(timeline.seekStartSeconds) && isFinite(timeline.seekEndSeconds) && timeline.seekEndSeconds > timeline.seekStartSeconds) {',
+        to: 'if (timeline.useSeekableWindow && isFinite(timeline.seekStartSeconds) && timeline.seekStartSeconds >= 0 && isFinite(timeline.seekEndSeconds) && timeline.seekEndSeconds > timeline.seekStartSeconds) {' }
+];
+function patchBridge(web) {
+    const f = path.join(web, 'githubio', 'js', 'webosCompatBridge.js');
+    let src = read(f);
+    for (const p of BRIDGE_PATCHES) {
+        const n = src.split(p.from).length - 1;
+        if (n !== p.n) die('webosCompatBridge.js: "' + p.what + '" expects ' + p.n + ', found ' + n);
+        src = src.split(p.from).join(p.to);
+    }
+    fs.writeFileSync(f, src);
+    return BRIDGE_PATCHES.map((p) => ({ what: p.what, n: p.n }));
+}
 function patchMain(src, list) {
     const done = [];
     for (const p of list) {
@@ -709,6 +762,8 @@ function main() {
     step('web app: upstream release + bridge (prepareHostedRelease.js), then sttv-speed');
     run(process.execPath, [path.join(repo.dir, 'tools', 'upstream', 'prepareHostedRelease.js'), '--out-dir', path.join(stage, 'web'), '--channel', 'release']);
     const web = path.join(stage, 'web', 'release');
+    const bridgePatches = patchBridge(web);
+    for (const p of bridgePatches) console.log('  webosCompatBridge.js ' + p.n + 'x ' + p.what);
     const tag = injectEngine(web, a.v2b);
     let brand = null;
     if (a.ng) {
